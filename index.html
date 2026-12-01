@@ -757,6 +757,9 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <h3>Approval</h3>
         <ul class="checks" id="apprE"></ul>
         <label class="check"><input type="checkbox" id="xForce"> Export model files anyway when a check fails or the design isn't approved. Their file names get <b>_UNVERIFIED</b>.</label>
+        <div class="btns"><button class="btn small" id="rpDl">Design compliance report .md</button></div>
+        <p class="note">Lists your original requirements, what was built and measured, assumptions, anything unmet, every validation result and recommended print settings. It's also inside Everything (.zip).</p>
+        <p class="status" id="rpStatus"></p>
       </section>
       <section class="card c">
         <h3>Files</h3>
@@ -4084,7 +4087,7 @@ async function exportFile(which, statusEl) {
       res = await saveFile(`${F.bundle}.zip`, zip([
         { name: `${F.stl}.stl`, data: stl() }, ...(hasStand ? [{ name: `${F.stand}.stl`, data: standStl() }] : []), { name: `${F.png}.png`, data: png }, { name: `${F.svg}.svg`, data: printSvg(png, G) },
         { name: `${F.white}.png`, data: white.u8 }, { name: `${F.test}.png`, data: test.u8 }, { name: `${F.tpl}.svg`, data: templateSvg() },
-        { name: "README.txt", data: readme(G, F.name) }, { name: "EXPORT_REPORT.txt", data: (chk.ok ? "RESULT: PASS (dimensions verified)" : "RESULT: FAIL (not exact)") + "\n\n" + report + "\n" }
+        { name: "README.txt", data: readme(G, F.name) }, { name: "DESIGN_COMPLIANCE_REPORT.md", data: new TextEncoder().encode(complianceReport()) }, { name: "EXPORT_REPORT.txt", data: (chk.ok ? "RESULT: PASS (dimensions verified)" : "RESULT: FAIL (not exact)") + "\n\n" + report + "\n" }
       ]));
     }
     renderAccuracy();
@@ -5085,6 +5088,7 @@ $("descBtn").onclick = async () => {
   if (P.color) setFilament(P.color[1]);
   if (P.notes.length) { $("descParse").className = "status err"; $("descParse").textContent = P.notes.join(" ") + " Try Import STL for a model made elsewhere, or AI assist."; return; }
   plan.spec.descName = describeSummary(P, plan)[0].replace(/\s*\(.*\)/, "") + (plan.spec.nfc ? " nfc" : "");
+  plan.spec.request = v.slice(0, 600); try { plan.spec.understood = [].concat(describeSummary(P, plan)).join(" · ").slice(0, 600); } catch (e) {}
   if (plan.spec.kind === "shape" && (plan.spec.ring !== "none" || standStem(plan.spec))) { try { const g = await tabGrowth(plan.spec, plan.dims.x, plan.dims.y); plan.dims.x = +(plan.dims.x + g[0]).toFixed(2); plan.dims.y = +(plan.dims.y + g[1]).toFixed(2); } catch (e) { console.error(e); } }
   // photos (no see-through background) fill the shape; logos/stickers with a transparent background sit inside it
   const photo = S.artImg && !hasTransparency(S.artImg.src);
@@ -5411,6 +5415,75 @@ function renderVersions() {
   $("vsList").querySelectorAll("[data-vs]").forEach(b => b.onclick = () => restoreVersion(+b.dataset.vs));
 }
 $("vsSave").onclick = () => { const v = saveVersion($("vsNote").value.trim()); $("vsNote").value = ""; $("vsStatus").className = "status ok"; $("vsStatus").textContent = v ? `Saved v${v.id}.` : ""; };
+/* =========================================================
+   Design compliance report (Precision 3D rule 10). Nothing is marked done unless it was measured or checked here.
+   ========================================================= */
+function complianceReport() {
+  if (!S.base || !S.surf) return null;
+  const g = rvGeometry(), ex = exportChecks(), chk = runChecks(), a = approvalStatus(), feats = rvFeatures(g), ori = rvOrientation(g), d = S.dims, sp = S.spec, P = PRINTERS[$("printer").value];
+  const mc = (() => { try { return modelCheck(); } catch (e) { return null; } })(), ai = S.design && S.design.d, clean = t => String(t).replace(/<[^>]+>/g, "");
+  const L = [], h = t => L.push("", "## " + t, ""), li = t => L.push("- " + clean(t));
+  L.push(`# Design compliance report · ${exportName().name}`, "", `Generated ${new Date().toLocaleString()} by Omni Part Maker. Units: millimetres. Geometry fingerprint ${rvHash(g.W)}.`);
+  L.push("", `**Overall result: ${ex.ok && a.state === "ok" && !chk.some(c => c[0] === "bad") ? "PASS: verified and approved" : "NOT READY: see Unmet requirements"}**`);
+
+  h("1. Original requirements");
+  if (sp.request) li(`Description typed: "${sp.request}"`);
+  if (sp.understood) li(`Understood as: ${sp.understood}`);
+  if (S.design && S.design.req) li(`AI request: "${S.design.req.slice(0, 600)}"`);
+  if (!sp.request && !(S.design && S.design.req)) li(`Started from: ${sp.kind === "stl" ? "imported STL" + (S.stl && S.stl.name ? " (" + S.stl.name + ")" : "") : sp.kind === "cutout" ? "an uploaded image outline" : (sp.shape || sp.kind) + " shape"}`);
+  li(`Requested size (as set in Measure): ${d.x.toFixed(2)} × ${d.y.toFixed(2)} × ${d.z.toFixed(2)} mm (X × Y × Z)`);
+  if (sp.ring && sp.ring !== "none") li(`Key ring hole: ${sp.ring}, Ø ${(+sp.holeD).toFixed(2)} mm`);
+  if (sp.nfc && sp.nfc.on) li(`Hidden NFC pocket: Ø ${(+sp.nfc.d).toFixed(1)} mm × ${(+sp.nfc.h).toFixed(1)} mm`);
+  if (sp.stand && sp.stand.on) li("Stand base: yes");
+  li(`Base filament: ${filamentName(S.filament)} · printer: Bambu ${P[3]} · nozzle ${$("nozzle").value} mm`);
+
+  h("2. Features implemented (measured from the generated geometry)");
+  for (const [k, v] of feats) li(`${k}: ${v}`);
+
+  h("3. Actual measured model dimensions");
+  const rows = ex.rows.filter(r => /^Model /.test(clean(r[1])));
+  li(`Bounding box of the exported mesh: ${g.size.x.toFixed(3)} × ${g.size.y.toFixed(3)} × ${g.size.z.toFixed(3)} mm`);
+  for (const r of rows) li(`${r[0].toUpperCase()}: ${r[1]}`);
+  li(`Print surface for the UV image: ${S.surf.W.toFixed(3)} × ${S.surf.H.toFixed(3)} mm (${S.surf.label.toLowerCase()})`);
+
+  h("4. Assumptions");
+  const as = [];
+  if (ai) { as.push(...aiList(ai.assumptions).map(x => "AI: " + x)); }
+  if (sp.kind === "stl") as.push("Imported STL: its geometry is used as supplied; only scaling and placement were applied here.");
+  if (sp.kind === "cutout") as.push("The part outline follows the uploaded image's outline (edited outline included). Details hidden in the image are not invented.");
+  as.push("Filament weight uses 1.24 g/cm³ (PLA) at 100% infill. Real use depends on infill, walls and material.");
+  as.push("Print settings assume the selected nozzle and filament profile in Export ▸ Smooth top for UV.");
+  for (const x of as) li(x);
+
+  h("5. Unmet requirements and open items");
+  const un = [];
+  for (const r of ex.rows) if (r[0] === "fail") un.push("FAIL: " + clean(r[1]));
+  for (const c of chk) if (c[0] === "bad") un.push("PROBLEM: " + clean(c[1]));
+  if (a.state === "none") un.push("Design not approved yet (Preview ▸ Design review).");
+  if (a.state === "stale") un.push("Design changed since approval: " + a.changes.join("; "));
+  if (ai) un.push(...aiList(ai.conflicts).map(x => "AI conflict: " + x));
+  for (const c of chk) if (c[0] === "warn") un.push("Warning: " + clean(c[1]));
+  if (!un.length) li("None found."); else for (const x of un) li(x);
+
+  h("6. Geometry validation");
+  for (const r of ex.rows) li(`${r[0].toUpperCase()}: ${r[1]}`);
+  for (const c of chk) li(`${c[0] === "bad" ? "FAIL" : c[0] === "warn" ? "WARN" : c[0] === "ok" ? "PASS" : "INFO"}: ${c[1]}`);
+  if (mc) { li(`${mc.topo.watertight ? "PASS" : "FAIL"}: watertight / manifold (${mc.topo.open} open, ${mc.topo.nonman} non-manifold edges)`); li(`${mc.wall.thinShare > 0.001 ? "WARN" : "PASS"}: wall thickness, thinnest ${mc.wall.min.toFixed(2)} mm, typical ${mc.wall.median.toFixed(2)} mm, minimum wanted ${mc.minWall.toFixed(2)} mm (${mc.wall.n} samples)`); }
+  li(`${ori.overhang < 1 ? "PASS" : "WARN"}: overhangs steeper than 45° above the plate: ${ori.overhang.toFixed(0)} mm²`);
+  li(`Approval: ${a.state === "ok" ? "approved " + S.approval.at.toLocaleString() + ", exports match the approved geometry" : a.state === "stale" ? "STALE, changed after approval" : "not approved"}`);
+
+  h("7. Recommended printing settings");
+  for (const t of ori.text) li(t);
+  for (const [k, v] of smoothSettings()) li(`${k}: ${v}`);
+  li("Load capacity: not rated. No engineering analysis or physical load test was done, so don't rely on this part to hold a specific weight.");
+  return L.join("\n") + "\n";
+}
+async function downloadReport() {
+  const st = $("rpStatus"), r = complianceReport(); if (!r) return;
+  const res = await saveFile(`${exportName().name}_compliance-report_${stampNow()}.md`, new TextEncoder().encode(r));
+  st.className = res === "saved" ? "status ok" : "status"; st.textContent = res === "saved" ? "Compliance report saved." : "Download cancelled.";
+}
+$("rpDl").onclick = downloadReport;
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
 setAI(S.aiOn); calLoad(); calRender();
