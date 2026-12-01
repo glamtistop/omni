@@ -4130,6 +4130,17 @@ function exportNotes() {
 /* =========================================================
    Claude: designs, self-check, changes, surface artwork
    ========================================================= */
+/* Design rules every AI request follows (Precision 3D Model Generation rules 1-3, 6, 10). */
+const DESIGN_RULES = `DESIGN RULES (mandatory):
+1. Every requirement the customer states is a hard constraint: exact dimensions, shapes, quantities, text, colors, orientation and placement. Never drop, swap, simplify or "improve" a requested feature.
+2. Add nothing that was not asked for: no extra holes, rings, borders, decorations, text or parts. The only exception is a key ring hole for keychains, bag tags and ornaments when the customer did not say otherwise.
+3. Never silently change a size or requirement. If two requirements conflict or something cannot be made, keep the closest valid design and say so in "conflicts".
+4. Reference images: when the customer wants it to look like the reference, reproduce its silhouette, proportions, angles, curves and openings closely. Change only what the customer asked to change. Anything you had to invent because the image doesn't show it goes in "assumptions".
+5. Function before looks: the part must print on an FDM printer (0.4 mm nozzle) with nothing thinner than 3 mm at final size, no loose pieces and no see-through gaps.
+6. Never claim the part holds a certain weight or load.
+Also include in your JSON: "assumptions": a list of short strings for every detail you assumed (empty list if none); "conflicts": a list of short strings for requirements that conflict or could not be met (empty list if none).`;
+function aiList(v) { return Array.isArray(v) ? v.filter(x => typeof x === "string" && x.trim()).map(x => x.trim()) : typeof v === "string" && v.trim() ? [v.trim()] : []; }
+function aiNotes(d) { const c = aiList(d && d.conflicts), a = aiList(d && d.assumptions), ch = aiList(d && d.changed); return (ch.length ? " Changed: " + ch.join("; ") + "." : "") + (c.length ? " ⚠ Conflicts: " + c.join("; ") + "." : "") + (a.length ? " Assumed: " + a.join("; ") + "." : ""); }
 let sampleApi = null, imgLimits = null, aiCtl = null;
 S.aiCalls = 0;
 function aiJson(input, opts) { if (navigator.onLine === false) return Promise.reject({ code: "offline", message: "You're offline. AI assist needs a connection; everything else still works." }); if (!S.aiOn || !sampleApi) return Promise.reject({ code: "not_granted", message: "AI assist is off." }); S.aiCalls++; return sampleApi.json(input, opts); }
@@ -4168,7 +4179,9 @@ Reply with only one JSON object with these keys:
 "bg2", "gradient": textOutline only: a second background color and whether to fade to it.
 "baseColor": hex of the filament color if the customer says what color the 3D-printed base is, else null.
 "inkBackground": false unless the customer asks for a background color (true is fine for textOutline, where the background fills the rim).
-"summary": one short sentence describing this version.`;
+"summary": one short sentence describing this version.
+
+${DESIGN_RULES}`;
 }
 function checkPrompt(req, d) {
   const lite = { ...d }; return `You check a part design before it is printed. The attached image is the part's top face exactly as it will look after UV printing; dark grey around it is outside the part, and the outline of the colored area is the exact cut shape.
@@ -4179,8 +4192,8 @@ Customer request:
 Design JSON that produced it:
 ${JSON.stringify(lite).slice(0, 14000)}
 
-Judge it strictly: 1) Does the outline alone clearly read as what was asked? 2) Is everything the customer asked for present and recognizable? 3) Is the text spelled exactly as requested, readable, and fully inside the shape? 4) Do widthMm/heightMm match any size the customer gave?
-If all four pass, reply {"ok": true}. Otherwise reply {"ok": false, "problems": "short list", ...corrected keys}: include a complete corrected "svg" and "textBox" when the drawing must change, plus any other corrected keys from the design JSON. Reply with only JSON.`;
+Judge it strictly: 1) Does the outline alone clearly read as what was asked? 2) Is everything the customer asked for present and recognizable, with the right quantities and placement? 3) Is the text spelled exactly as requested, readable, and fully inside the shape? 4) Do widthMm/heightMm match any size the customer gave? 5) Is there anything that was NOT asked for (extra holes, decorations, text, parts)? That is a failure too.
+If all five pass, reply {"ok": true}. Otherwise reply {"ok": false, "problems": "short list", ...corrected keys}: include a complete corrected "svg" and "textBox" when the drawing must change, plus any other corrected keys from the design JSON. Reply with only JSON.`;
 }
 function changePrompt(req, d, change, surface) {
   return `You revise a design for a 3D-printed part that gets a full-color UV print on ${surface ? "a " + surface.W.toFixed(1) + " × " + surface.H.toFixed(1) + " mm surface" : "its top face"}. The attached image shows how it looks now.
@@ -4194,7 +4207,9 @@ ${JSON.stringify(d).slice(0, 14000)}
 The customer wants this change:
 """${change.slice(0, 1500)}"""
 
-Reply with only the complete updated design JSON with the same keys and the same rules (SVG with viewBox, flat fills, no <text>, no <image>, textBox in viewBox units). Keep everything they didn't ask to change.`;
+Reply with only the complete updated design JSON with the same keys and the same rules (SVG with viewBox, flat fills, no <text>, no <image>, textBox in viewBox units). Keep everything they didn't ask to change: same size, same shape, same features, same text. Change only what this request names. Add "changed": a list of short strings saying exactly what you changed.
+
+${DESIGN_RULES}`;
 }
 function surfacePrompt(desc, sf) {
   return `Draw artwork that will be UV printed on a flat ${sf.W.toFixed(1)} × ${sf.H.toFixed(1)} mm ${sf.label.toLowerCase()} of a 3D-printed part.
@@ -4208,7 +4223,9 @@ Reply with only one JSON object:
 "text": the exact words to print, "" if none.
 "font": one of ${JSON.stringify(FONTS.map(f => f[0]))}.
 "textColor", "outlineColor": hex; "outlineMm": 0 to 1.
-"summary": one short sentence.`;
+"summary": one short sentence.
+
+${DESIGN_RULES}`;
 }
 function aiError(e) {
   const c = e && e.code;
@@ -4246,7 +4263,7 @@ async function runVariation(v) {
     v.d = d;
     if (d.svg) v.svg = await svgToImage(d.svg);
     pic.innerHTML = ""; pic.appendChild(await variationThumb(d, v.svg));
-    p.textContent = d.summary || "Design ready.";
+    p.textContent = (d.summary || "Design ready.") + aiNotes(d);
     mk.disabled = false; mk.onclick = () => makeFromDesign(v.d, v.o, v.req, v.svg);
   } catch (e) { pic.innerHTML = ""; p.textContent = aiError(e); }
   again.disabled = false; again.onclick = () => runVariation(v);
@@ -4369,7 +4386,7 @@ async function aiChange() {
     if (S.design.kind === "part") { const sv = d.svg ? await svgToImage(d.svg) : null; const dims = { ...S.dims }; await applyPartDesign(d, { ...S.design.o, filament: S.filament, _noOutline: true, size: { v: S.driver === "y" ? dims.y : dims.x, unit: "mm", side: S.driver, mm: S.driver === "y" ? dims.y : dims.x } }, sv); go("design"); }
     else await applySurfaceDesign(d);
     S.design.d = d; $("aChange").value = "";
-    st.className = "status ok"; st.textContent = (d.summary || "Updated") + ".";
+    st.className = "status ok"; st.textContent = (d.summary || "Updated") + "." + aiNotes(d);
   } catch (e) { st.className = "status err"; st.textContent = aiError(e); }
   finally { $("aChangeBtn").disabled = false; $("aStop").classList.add("hidden"); }
 }
