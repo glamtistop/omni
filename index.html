@@ -462,6 +462,14 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 
     <!-- MEASURE -->
     <div id="p-measure" class="panel">
+      <section class="card c hidden" id="rcEdCard">
+        <h3>Live dimensions · from the recipe</h3>
+        <p class="note">Type a size and only the features that use it rebuild, in milliseconds. Pick one feature to change only that feature: every other feature is checked to stay exactly the same. Locked dimensions can't change, by you or by AI. Approving a design locks them all.</p>
+        <div class="row"><label class="f" for="rcEdScope">Modify only<select id="rcEdScope"></select></label></div>
+        <div id="rcEdParams"></div>
+        <div class="btns"><button class="btn small" id="rcEdLockAll">Lock all dimensions</button><button class="btn small" id="rcEdExport">Export recipe .json</button></div>
+        <p class="status" id="rcEdStatus"></p>
+      </section>
       <section class="card c">
         <h3>Exact dimensions <span class="sp"></span><span class="note" id="dimUnitNote">mm</span></h3>
         <div class="dimrow">
@@ -2068,6 +2076,7 @@ function renderChecks() {
   for (const id of ["checksM", "checksP", "checksE"]) $(id).innerHTML = html;
   if (typeof renderApproval === "function") renderApproval();
   if (typeof renderVersions === "function" && typeof VS !== "undefined") renderVersions();
+  if (typeof renderRecipeEditor === "function" && typeof ED !== "undefined" && !(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.p)) renderRecipeEditor();
 }
 
 /* =========================================================
@@ -5406,7 +5415,7 @@ function approveDesign() {
   const st = $("rvStatus"), cur = rvState(); if (!cur) return;
   if (!RV.sheet || RV.sheet.key !== cur.key) { st.className = "status err"; st.textContent = "The design changed after this sheet was drawn. Make a new review sheet first."; return; }
   S.approval = { key: cur.key, feats: cur.feats, at: new Date() };
-  const v = saveVersion("approved"); st.className = "status ok"; st.textContent = "Approved" + (v ? ` and saved as v${v.id}` : "") + ". Downloads now carry this exact geometry."; renderApproval();
+  if (S.spec && S.spec.recipe) rxLockAll(true, "Approved: all dimensions are locked. Unlock to change them; that needs a new approval."); const v = saveVersion("approved"); st.className = "status ok"; st.textContent = "Approved" + (v ? ` and saved as v${v.id}` : "") + ". Downloads now carry this exact geometry."; renderApproval();
 }
 $("rvMake").onclick = makeReviewSheet; $("rvDl").onclick = downloadReviewSheet; $("rvApprove").onclick = approveDesign;
 
@@ -5815,7 +5824,7 @@ async function rebuildRecipe(R, st) {
   S.dims = { x: +stl.nat.x.toFixed(3), y: +stl.nat.y.toFixed(3), z: +stl.nat.z.toFixed(3) }; S.dims0 = { ...S.dims };
   S.snap = null; writeDims(); await rebuild(); histPush();
   const n = out.features.filter(f => !f.cached).length;
-  if (st) { st.className = "status ok"; st.textContent = `Rebuilt ${n} of ${out.features.length} features in ${Math.round(out.ms)} ms (the others were unchanged). Now ${S.dims.x.toFixed(1)} × ${S.dims.y.toFixed(1)} × ${S.dims.z.toFixed(1)} mm.`; }
+  if (st) { st.className = "status ok"; st.textContent = (n === out.features.length ? `Rebuilt all ${n} features` : `Rebuilt ${n} of ${out.features.length} features (the others were unchanged)`) + ` in ${Math.round(out.ms)} ms. Now ${S.dims.x.toFixed(1)} × ${S.dims.y.toFixed(1)} × ${S.dims.z.toFixed(1)} mm.`; }
   return out;
 }
 $("rcTpl").innerHTML = Object.entries(RECIPES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join("");
@@ -5824,6 +5833,51 @@ $("rcImport").onclick = () => $("rcFile").click();
 $("rcFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { await startRecipe(JSON.parse(await f.text())); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That file isn't a valid recipe (JSON): " + err.message; } };
 $("rcPasteGo").onclick = async () => { try { await startRecipe(JSON.parse($("rcPaste").value)); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That text isn't valid recipe JSON: " + err.message; } };
 async function exportRecipe() { const R = S.spec && S.spec.recipe; if (!R) return; await saveFile(`${slug(R.name || "recipe")}_recipe_${stampNow()}.json`, new TextEncoder().encode(JSON.stringify(R, null, 2))); }
+/* Live dimension editor, dimension locks and modify-only-selected-feature (recipe parts). */
+const ED = { timer: null, scope: "" };
+function rxKeys(R) { const vars = rxVars(R); return new Map(R.features.map(f => [f.id, rxFeatureKey(f, vars)])); }
+// Which features may change when only `scope` is being modified: the scope itself.
+// Returns problems: locked parameters that changed, and features outside the scope whose geometry changed.
+function rxScopeCheck(oldR, newR, scope) {
+  const out = [], oldP = new Map(oldR.params.map(p => [p.id, p]));
+  for (const p of newR.params) { const o = oldP.get(p.id); if (o && o.locked && o.expr == null && +o.value !== +p.value) out.push(`"${o.label || o.id}" is locked at ${o.value} mm`); }
+  if (scope) {
+    const a = rxKeys(oldR), b = rxKeys(newR);
+    for (const f of newR.features) if (f.id !== scope && a.has(f.id) && a.get(f.id) !== b.get(f.id)) out.push(`"${f.label || f.id}" would change too`);
+    for (const id of a.keys()) if (!b.has(id)) out.push(`feature "${id}" would be removed`);
+  }
+  return out;
+}
+function rxParamUsers(R) { const deps = rxDeps(R), users = new Map(); for (const [fid, ps] of deps) for (const p of ps) { if (!users.has(p)) users.set(p, []); users.get(p).push(fid); } return users; }
+function renderRecipeEditor() {
+  const card = $("rcEdCard"), R = S.spec && S.spec.recipe; card.classList.toggle("hidden", !R); if (!R) return;
+  const users = rxParamUsers(R), fl = new Map(R.features.map(f => [f.id, f.label || f.id])), vars = (() => { try { return rxVars(R); } catch (e) { return {}; } })();
+  $("rcEdScope").innerHTML = `<option value="">All features</option>` + R.features.map(f => `<option value="${esc(f.id)}"${ED.scope === f.id ? " selected" : ""}>${esc(f.label || f.id)}</option>`).join("");
+  const groups = {}; for (const p of R.params) if (p.expr == null) (groups[p.group || "Dimensions"] = groups[p.group || "Dimensions"] || []).push(p);
+  $("rcEdParams").innerHTML = Object.entries(groups).map(([g, ps]) => `<h4 class="sub">${esc(g)}</h4>` + ps.map(p => {
+    const u = users.get(p.id) || [], inScope = !ED.scope || u.includes(ED.scope), others = ED.scope ? u.filter(f => f !== ED.scope) : [], dis = p.locked || !inScope;
+    const why = p.locked ? "Locked" : !inScope ? "Not part of the selected feature" : others.length ? "Also shapes: " + others.map(f => fl.get(f)).join(", ") : u.length ? "Shapes: " + u.map(f => fl.get(f)).join(", ") : "Not used by any feature";
+    return `<div class="row" style="align-items:end"><label class="f" for="rp_${p.id}" style="flex:1">${esc(p.label || p.id)}<span class="unit" data-unit="${p.unit || (p.step && p.step >= 1 && /count|ribs|number/i.test(p.label || "") ? "" : "mm")}"><input type="number" id="rp_${p.id}" data-p="${p.id}" value="${p.value}" ${p.min != null ? `min="${p.min}"` : ""} ${p.max != null ? `max="${p.max}"` : ""} step="${p.step || 0.1}" ${dis ? "disabled" : ""}></span><span class="note">${esc(why)}</span></label><button class="btn small" data-lock="${p.id}" aria-pressed="${!!p.locked}" title="${p.locked ? "Unlock" : "Lock"} this dimension">${p.locked ? "🔒" : "🔓"}</button></div>`;
+  }).join("")).join("") + `<details class="help"><summary>Calculated from these (read-only)</summary><ul class="smlist">${R.params.filter(p => p.expr != null).map(p => `<li>${esc(p.label || p.id)}: <b>${vars[p.id] != null ? (+vars[p.id].toFixed(3)) : "?"}</b> <span class="muted">= ${esc(String(p.expr))}</span></li>`).join("")}</ul></details>`;
+  $("rcEdParams").querySelectorAll("input[data-p]").forEach(inp => inp.addEventListener("input", () => { clearTimeout(ED.timer); ED.timer = setTimeout(() => editParam(inp.dataset.p, parseFloat(inp.value)), 300); }));
+  $("rcEdParams").querySelectorAll("[data-lock]").forEach(b => b.onclick = () => toggleLock(b.dataset.lock));
+  const locked = R.params.filter(p => p.expr == null && p.locked).length, total = R.params.filter(p => p.expr == null).length;
+  $("rcEdLockAll").textContent = locked === total ? "Unlock all dimensions" : "Lock all dimensions";
+}
+async function editParam(id, v) {
+  const R = S.spec.recipe, st = $("rcEdStatus"), p = R.params.find(x => x.id === id); if (!p || !Number.isFinite(v)) return;
+  if (p.min != null && v < p.min || p.max != null && v > p.max) { st.className = "status err"; st.textContent = `${p.label || id} must be between ${p.min} and ${p.max}.`; return; }
+  const N = rxClone(R); N.params.find(x => x.id === id).value = v;
+  const probs = rxScopeCheck(R, N, ED.scope);
+  if (probs.length) { st.className = "status err"; st.textContent = "Not changed: " + probs.join("; ") + "." + (ED.scope ? " Pick All features to change shared dimensions." : ""); renderRecipeEditor(); return; }
+  try { await rebuildRecipe(N, st); } catch (e) { st.className = "status err"; st.textContent = e.message; }
+  renderRecipeEditor();
+}
+function toggleLock(id) { const N = rxClone(S.spec.recipe), p = N.params.find(x => x.id === id); if (!p) return; p.locked = !p.locked; S.spec = { ...S.spec, recipe: N }; histPush(); renderRecipeEditor(); }
+function rxLockAll(on, why) { if (!S.spec || !S.spec.recipe) return; const N = rxClone(S.spec.recipe); for (const p of N.params) if (p.expr == null) p.locked = on; S.spec = { ...S.spec, recipe: N }; renderRecipeEditor(); if (why) { $("rcEdStatus").className = "status ok"; $("rcEdStatus").textContent = why; } }
+$("rcEdScope").addEventListener("input", () => { ED.scope = $("rcEdScope").value; renderRecipeEditor(); });
+$("rcEdLockAll").onclick = () => { const R = S.spec.recipe, all = R.params.filter(p => p.expr == null).every(p => p.locked); rxLockAll(!all, all ? "All dimensions unlocked. Changes after approval need a new approval." : "All dimensions locked."); histPush(); };
+$("rcEdExport").onclick = () => exportRecipe();
 
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
