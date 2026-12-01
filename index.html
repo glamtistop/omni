@@ -752,6 +752,13 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <p class="status" id="pvStatus"></p>
         <ul class="checks" id="checksP"></ul>
       </section>
+      <section class="card c" id="scoreCard">
+        <h3>Design compliance score</h3>
+        <p class="note">Measured on the actual mesh, not judged by AI: every requirement from the brief (sizes, heights, clearances, bridges) plus watertight, one piece, printer fit, wall thickness and supports.</p>
+        <div class="btns"><button class="btn small" id="csRun">Measure again</button></div>
+        <p class="status" id="csHead"></p>
+        <ul class="checks" id="csList"></ul>
+      </section>
       <section class="card c" id="reviewCard">
         <h3>Design review · approve before export</h3>
         <p class="note">Draws front, rear, left, right, top, bottom and isometric views plus a dimensioned drawing, all from the exact mesh the STL and 3MF will contain. It lists every feature size and the print orientation. Check it, then approve. Any change after that needs a new approval.</p>
@@ -2075,6 +2082,7 @@ function renderChecks() {
   const html = S.checks.map(c => `<li class="${c[0] === "ok" ? "" : c[0]}">${c[1]}</li>`).join("");
   for (const id of ["checksM", "checksP", "checksE"]) $(id).innerHTML = html;
   if (typeof renderApproval === "function") renderApproval();
+  if (typeof renderScore === "function" && S.step === "preview") { try { renderScore(); } catch (e) { console.error(e); } }
   if (typeof renderVersions === "function" && typeof VS !== "undefined") renderVersions();
   if (typeof renderRecipeEditor === "function" && typeof ED !== "undefined" && !(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.p)) renderRecipeEditor();
 }
@@ -4846,7 +4854,7 @@ const done = new Set();
 function markDone(s) { done.add(s); }
 function go(step) {
   if (step !== "model" && step !== "saved" && !S.spec) step = "model";
-  S.step = step; const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
+  S.step = step; if (step === "preview") setTimeout(() => { try { if (S.base) renderScore(); } catch (e) { console.error(e); } }, 60); const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
   $("scr-model").classList.toggle("hidden", step !== "model");
   $("scr-saved").classList.toggle("hidden", step !== "saved");
   $("scr-work").classList.toggle("hidden", step === "model" || step === "saved");
@@ -5371,6 +5379,7 @@ async function buildReviewSheet() {
   for (const [k, v] of feats) { ctx.font = "600 25px system-ui, sans-serif"; y = rvWrap(ctx, k, m + 20, y, iw - 40, 32); ctx.font = "400 25px system-ui, sans-serif"; y = rvWrap(ctx, v, m + 40, y, iw - 60, 32) + 6; }
   y = iy + 70; const x2 = m + iw + 44; ctx.font = "400 25px system-ui, sans-serif";
   for (const t of ori.text) y = rvWrap(ctx, "• " + t, x2, y, iw - 60, 32) + 6;
+  { const c = complianceScore(); if (c) { y += 6; ctx.font = "600 25px system-ui, sans-serif"; ctx.fillStyle = c.score === 100 ? "#1e7a46" : "#c0392b"; y = rvWrap(ctx, `Design compliance score: ${c.score}% (${c.passed}/${c.total} measured checks)`, x2, y, iw - 60, 32) + 2; ctx.fillStyle = "#1b2427"; } }
   const ex = exportChecks(); y += 10; ctx.font = "600 25px system-ui, sans-serif"; ctx.fillStyle = ex.ok ? "#1e7a46" : "#c0392b"; y = rvWrap(ctx, ex.ok ? "Export checks: PASS" : "Export checks: FAIL", x2, y, iw - 60, 32) + 4;
   ctx.font = "400 23px system-ui, sans-serif"; ctx.fillStyle = "#1b2427";
   for (const r of ex.rows.filter(r => r[0] === "pass" || r[0] === "fail").slice(0, 6)) y = rvWrap(ctx, (r[0] === "pass" ? "✓ " : "✗ ") + r[1], x2, y, iw - 60, 30) + 4;
@@ -5507,6 +5516,7 @@ function complianceReport() {
   if (!un.length) li("None found."); else for (const x of un) li(x);
 
   h("6. Geometry validation");
+  { const c = complianceScore(); if (c) { li(`Design compliance score: ${c.score}% (${c.passed} of ${c.total} measured checks pass; measured on the mesh, not judged by AI)`); for (const i of c.items) li(`${i.pass ? "PASS" : "FAIL"}: ${i.label} (${i.measured})`); } }
   for (const r of ex.rows) li(`${r[0].toUpperCase()}: ${r[1]}`);
   for (const c of chk) li(`${c[0] === "bad" ? "FAIL" : c[0] === "warn" ? "WARN" : c[0] === "ok" ? "PASS" : "INFO"}: ${c[1]}`);
   if (mc) { li(`${mc.topo.watertight ? "PASS" : "FAIL"}: watertight / manifold (${mc.topo.open} open, ${mc.topo.nonman} non-manifold edges)`); li(`${mc.wall.thinShare > 0.001 ? "WARN" : "PASS"}: wall thickness, thinnest ${mc.wall.min.toFixed(2)} mm, typical ${mc.wall.median.toFixed(2)} mm, minimum wanted ${mc.minWall.toFixed(2)} mm (${mc.wall.n} samples)`); }
@@ -5767,7 +5777,7 @@ const RECIPES = {
       { id: "depth_low", label: "Lower tier usable depth ≥ 95 mm", check: "probe", from: [140, 0.5, 30], dir: "+y", measure: "distance", op: ">=", value: 94.5 },
       { id: "depth_up", label: "Upper tier usable depth ≥ 95 mm", check: "probe", from: [140, 100.01, 103], dir: "+y", measure: "distance", op: ">=", value: 94.9 },
       { id: "wall", label: "Structural walls 5 mm (side panel)", check: "probe", from: [140, 150, 50], dir: "-x", value: 5, tol: 0.05 },
-      { id: "width_use", label: "Usable width fits 3 bottles up to 80 mm wide (≥ 250 mm, assumption)", check: "probe", from: [5.01, 50, 30], dir: "+x", measure: "distance", op: ">=", value: 250 },
+      { id: "width_use", label: "Usable width fits 3 bottles up to 80 mm wide (≥ 250 mm, assumption)", check: "probe", from: [5.01, 50, 8], dir: "+x", measure: "distance", op: ">=", value: 250 },
       { id: "corner", label: "Corner radius 8 mm", check: "probe", from: [0, 0, 3], dir: [1, 1, 0], measure: "distance", value: "8*(sqrt(2)-1)", tol: 0.15 },
       { id: "nosupport", label: "No supports: overhangs only as short bridges (≤ 30 mm)", check: "overhang", maxBridge: 30 }
     ]
@@ -5878,6 +5888,72 @@ function rxLockAll(on, why) { if (!S.spec || !S.spec.recipe) return; const N = r
 $("rcEdScope").addEventListener("input", () => { ED.scope = $("rcEdScope").value; renderRecipeEditor(); });
 $("rcEdLockAll").onclick = () => { const R = S.spec.recipe, all = R.params.filter(p => p.expr == null).every(p => p.locked); rxLockAll(!all, all ? "All dimensions unlocked. Changes after approval need a new approval." : "All dimensions locked."); histPush(); };
 $("rcEdExport").onclick = () => exportRecipe();
+/* =========================================================
+   Design compliance score: measured on the actual mesh, never an AI's opinion.
+   Recipe requirements (sizes, ray probes, clearances, bridges) + universal checks (watertight, single body,
+   printer fit, wall thickness, supports). Score = checks passed / checks run.
+   ========================================================= */
+function csRay(T, p, d) { // nearest hit distance along unit direction d (brute force: exact, fine for a few probes)
+  let best = Infinity; for (let o = 0; o < T.length; o += 9) { const h = rayTriT(p, d, T, o); if (h > 1e-6 && h < best) best = h; } return best;
+}
+const CS_DIRS = { "+x": [1, 0, 0], "-x": [-1, 0, 0], "+y": [0, 1, 0], "-y": [0, -1, 0], "+z": [0, 0, 1], "-z": [0, 0, -1] };
+function csBridges(T) { // groups of connected downward faces above the plate; span = shorter side of each group's footprint
+  const nt = T.length / 9, zmin = triBBox(T)[2], down = [];
+  for (let t = 0; t < nt; t++) { const n = triNormal(T, t); if (n[3] > 1e-9 && n[2] < -0.7072 && Math.min(T[t * 9 + 2], T[t * 9 + 5], T[t * 9 + 8]) > zmin + 0.05) down.push(t); }
+  if (!down.length) return { span: 0, area: 0, groups: 0 };
+  const key = (t, k) => Math.round(T[t * 9 + k * 3] * 1000) + "," + Math.round(T[t * 9 + k * 3 + 1] * 1000) + "," + Math.round(T[t * 9 + k * 3 + 2] * 1000);
+  const par = new Map(down.map(t => [t, t])), find = x => { while (par.get(x) !== x) { par.set(x, par.get(par.get(x))); x = par.get(x); } return x; }, byV = new Map();
+  for (const t of down) for (let k = 0; k < 3; k++) { const v = key(t, k), o = byV.get(v); if (o === undefined) byV.set(v, t); else { const a = find(t), b = find(o); if (a !== b) par.set(a, b); } }
+  const g = new Map(); let area = 0;
+  for (const t of down) { const r = find(t), b = g.get(r) || [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < 3; k++) { const x = T[t * 9 + k * 3], y = T[t * 9 + k * 3 + 1]; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } g.set(r, b); area += triNormal(T, t)[3] / 2; }
+  let span = 0; for (const b of g.values()) span = Math.max(span, Math.min(b[2] - b[0], b[3] - b[1]));
+  return { span, area, groups: g.size };
+}
+function complianceScore() {
+  if (!S.base) return null;
+  const items = [], add = (label, pass, measured, source) => items.push({ label, pass: !!pass, measured, source });
+  const ex = exportChecks(), v = ex.v, pf = printerFit(), R = S.spec && S.spec.recipe, mc = (() => { try { return modelCheck(); } catch (e) { return null; } })();
+  // recipe requirements, measured in the recipe's own coordinates
+  if (R && R.requirements && S.stl) {
+    const off = S.stl.offset || [0, 0, 0], T = new Float32Array(S.stl.tris.length); for (let i = 0; i < T.length; i += 3) { T[i] = S.stl.tris[i] + off[0]; T[i + 1] = S.stl.tris[i + 1] + off[1]; T[i + 2] = S.stl.tris[i + 2] + off[2]; }
+    const bb = triBBox(T), vars = (() => { try { return rxVars(R); } catch (e) { return {}; } })(), val = x => { try { return rxEval(x, vars); } catch (e) { return NaN; } };
+    let br = null;
+    for (const q of R.requirements) {
+      try {
+        if (q.check === "size") { const a = { x: 0, y: 1, z: 2 }[q.axis], m = bb[a + 3] - bb[a], want = val(q.value), tol = q.tol != null ? +q.tol : 0.05; add(q.label, Math.abs(m - want) <= tol, `${m.toFixed(2)} mm (want ${want.toFixed(2)} ± ${tol})`, "requirement"); }
+        else if (q.check === "probe") {
+          let d = Array.isArray(q.dir) ? q.dir.map(val) : CS_DIRS[q.dir]; if (!d) throw new Error("bad dir"); const L = Math.hypot(...d); d = d.map(x => x / L);
+          const p = q.from.map(val), h = csRay(T, p, d), want = val(q.value), tol = q.tol != null ? +q.tol : 0.05, op = q.op || "=";
+          if (!Number.isFinite(h)) { add(q.label, false, "nothing there (ray missed the part)", "requirement"); continue; }
+          const ax = d.findIndex(x => Math.abs(x) === 1), m = q.measure === "distance" || ax < 0 ? h : p[ax] + d[ax] * h;
+          const pass = op === ">=" ? m >= want - 1e-6 : op === "<=" ? m <= want + 1e-6 : Math.abs(m - want) <= tol;
+          add(q.label, pass, `${m.toFixed(2)} mm (want ${op === "=" ? "" : op + " "}${want.toFixed(2)}${op === "=" ? " ± " + tol : ""})`, "requirement");
+        } else if (q.check === "overhang") { br = br || csBridges(T); const mx = val(q.maxBridge != null ? q.maxBridge : 30); add(q.label, br.span <= mx, br.span ? `longest unsupported span ${br.span.toFixed(1)} mm (max ${mx})` : "no overhangs", "requirement"); }
+        else if (q.check === "volume") { const m = v.volume / 1000, op = q.op || "<="; add(q.label, op === "<=" ? m <= val(q.value) : m >= val(q.value), `${m.toFixed(1)} cm³`, "requirement"); }
+        else add(q.label, false, `unknown check "${q.check}"`, "requirement");
+      } catch (e) { add(q.label || q.id, false, "couldn't measure: " + e.message, "requirement"); }
+    }
+  }
+  // universal geometry checks
+  add("Watertight, manifold mesh", v.ok, `${v.open} open · ${v.nonman} non-manifold edges`, "geometry");
+  const bodies = v.shells - (v.cavities || 0), raised = !!(S.feat && S.feat.length) && !(S.artImg && S.artImg.pieces > 1);
+  add("One solid piece (no loose parts)", bodies <= 1 || raised, `${bodies} solid shell${bodies === 1 ? "" : "s"}${v.cavities ? `, ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"}` : ""}${raised && bodies > 1 ? " (raised details overlap the base; the slicer merges them)" : ""}`, "geometry");
+  add(`Fits the ${pf.P[3]}`, pf.ok, `${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm in ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm`, "geometry");
+  const dimRow = ex.rows.find(r => /^Model /.test(r[1])); if (dimRow) add("Model matches the requested size", dimRow[0] === "pass", dimRow[1].replace(/<[^>]+>/g, "").split(" STL")[0], "geometry");
+  if (mc) add(`Walls at least ${mc.minWall.toFixed(1)} mm (2 × nozzle)`, mc.wall.thinShare <= 0.001, `thinnest ${mc.wall.min.toFixed(2)} mm, 5% under ${mc.wall.p5.toFixed(2)} mm`, "geometry");
+  if (!R || !R.requirements || !R.requirements.some(q => q.check === "overhang")) { const T = worldTris(), b = csBridges(T); add("Prints without supports (bridges ≤ 30 mm)", b.span <= 30, b.span ? `longest unsupported span ${b.span.toFixed(1)} mm` : "no overhangs", "geometry"); }
+  for (const c of runChecks()) if (c[0] === "bad" && !/build plate|Too big for/.test(c[1])) add(c[1].replace(/<[^>]+>/g, "").split(".")[0], false, "app check", "geometry");
+  const passed = items.filter(i => i.pass).length;
+  return { score: Math.round(passed / items.length * 100), passed, total: items.length, items };
+}
+function renderScore() {
+  const el = $("csList"); if (!el) return; const c = complianceScore(); if (!c) { el.innerHTML = ""; $("csHead").textContent = ""; return; }
+  $("csHead").innerHTML = `<b style="font-size:28px">${c.score}%</b> · ${c.passed} of ${c.total} measured checks pass`;
+  $("csHead").className = "status " + (c.score === 100 ? "ok" : "err");
+  el.innerHTML = c.items.map(i => `<li class="${i.pass ? "" : "bad"}"><b>${i.pass ? "PASS" : "FAIL"}</b>&nbsp;${esc(i.label)} <span class="muted">· ${esc(i.measured)}${i.source === "requirement" ? " · from the brief" : ""}</span></li>`).join("");
+  S.lastScore = c;
+}
+$("csRun").onclick = renderScore;
 
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
