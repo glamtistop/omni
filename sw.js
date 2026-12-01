@@ -1,5 +1,5 @@
 // Omni Part Maker service worker: offline app shell, network-first for the page so updates arrive.
-const VERSION = "opm-20261201150500";
+const VERSION = "opm-20261201170000";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png",
   "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js", "https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js",
   "https://cdn.jsdelivr.net/npm/manifold-3d@3.5.5/manifold.js", "https://cdn.jsdelivr.net/npm/manifold-3d@3.5.5/manifold.wasm"];
