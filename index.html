@@ -366,7 +366,10 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <p class="note">Optional. Describe an idea and Claude draws 3 design options, using any uploaded images as references. Each Generate uses about 3 Claude requests.</p>
     <label class="hidden" for="prompt">Describe your idea</label>
     <textarea id="prompt" rows="3" placeholder="Describe your idea">Backpack-shaped bag tag for Liam: a blue kid's backpack with a green dinosaur on the front pocket and his name on the front, 3 inches tall</textarea>
-    <div class="btns"><button class="btn" id="genBtn">Generate 3 designs · uses credits</button></div>
+    <div class="row"><label class="f" for="aiMode">Design mode<select id="aiMode"><option value="strict">Strict · no creative deviations</option><option value="creative">Creative · explore looks where the brief is silent</option><option value="reference">Reference accuracy · follow my images</option></select></label></div>
+    <p class="note" id="aiModeNote"></p>
+    <div class="btns"><button class="btn primary" id="aiRecipeBtn">Write a precision recipe · 3D part · uses credits</button><button class="btn" id="genBtn">Generate 3 flat designs · uses credits</button></div>
+    <p class="status" id="aiRecipeStatus"></p>
     <div class="gallery" id="gallery"></div>
   </section>
 </section>
@@ -468,6 +471,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <div class="row"><label class="f" for="rcEdScope">Modify only<select id="rcEdScope"></select></label></div>
         <div id="rcEdParams"></div>
         <div class="btns"><button class="btn small" id="rcEdLockAll">Lock all dimensions</button><button class="btn small" id="rcEdExport">Export recipe .json</button></div>
+        <div class="ai"><label class="f" for="rcAiText">Ask AI to change it (respects Modify only and locks) · uses credits<textarea id="rcAiText" rows="2" placeholder="e.g. make the back lip 8 mm tall"></textarea></label><div class="btns"><button class="btn small" id="rcAiBtn">Change with AI</button></div></div>
         <p class="status" id="rcEdStatus"></p>
       </section>
       <section class="card c">
@@ -4212,6 +4216,8 @@ Reply with only one JSON object with these keys:
 "inkBackground": false unless the customer asks for a background color (true is fine for textOutline, where the background fills the rim).
 "summary": one short sentence describing this version.
 
+${modeText()}
+
 ${DESIGN_RULES}`;
 }
 function checkPrompt(req, d) {
@@ -4240,6 +4246,8 @@ The customer wants this change:
 
 Reply with only the complete updated design JSON with the same keys and the same rules (SVG with viewBox, flat fills, no <text>, no <image>, textBox in viewBox units). Keep everything they didn't ask to change: same size, same shape, same features, same text. Change only what this request names. Add "changed": a list of short strings saying exactly what you changed.
 
+${modeText()}
+
 ${DESIGN_RULES}`;
 }
 function surfacePrompt(desc, sf) {
@@ -4255,6 +4263,8 @@ Reply with only one JSON object:
 "font": one of ${JSON.stringify(FONTS.map(f => f[0]))}.
 "textColor", "outlineColor": hex; "outlineMm": 0 to 1.
 "summary": one short sentence.
+
+${modeText()}
 
 ${DESIGN_RULES}`;
 }
@@ -5954,6 +5964,140 @@ function renderScore() {
   S.lastScore = c;
 }
 $("csRun").onclick = renderScore;
+/* =========================================================
+   AI writes the instructions (a recipe), not a picture. Design modes decide how strictly it follows the brief.
+   Every AI recipe is built by the engine and measured by the compliance score; failures go back for one repair.
+   ========================================================= */
+const MODES = {
+  strict: "STRICT DESIGN MODE: no creative deviation. Every stated number, feature, quantity and placement is exact. Where the brief is silent, choose the simplest functional option and add no styling, texture or decoration.",
+  creative: "CREATIVE DESIGN MODE: stated requirements are still hard limits and are never changed. Only where the brief is silent may you explore aesthetics (proportions, curves, profiles, rhythm of repeated features). List every creative choice in \"assumptions\" so the customer can see it.",
+  reference: "REFERENCE ACCURACY MODE: the attached reference images are the primary source. Reproduce their silhouette, proportions, angles, curves, openings and edge treatment as closely as possible; numbers given in the text override sizes read from the image. List every detail you inferred because the image doesn't show it in \"assumptions\"."
+};
+function designMode() { return ($("aiMode") && $("aiMode").value) || "strict"; }
+function modeText() { return MODES[designMode()] || MODES.strict; }
+const RECIPE_SPEC = `RECIPE FORMAT (JSON). Units mm. Axes: X = width (left to right), Y = depth (0 = front), Z = up. The part sits on z = 0 with its front-left-bottom corner at the origin and prints in that orientation.
+{"recipe":1,"name":"...","printer":"h2d|h2d2|x1|p1","brief":"one-line summary of the customer's request",
+ "params":[{"id":"W","label":"Overall width","value":280,"min":..,"max":..,"step":1,"group":"Overall"}, {"id":"top","label":"...","expr":"ue + st"}],
+ "features":[{"id":"snake_case","label":"Plain name","op":"add|cut|keep","shape":{...},"minus":[shape,...],"repeat":{"count":"n","step":["pitch",0,0]},"mirror":{"axis":"x","about":"W/2"}}],
+ "requirements":[...]}
+- Every size is a parameter or a formula of parameters (+ - * / ^ ( ) min max abs sqrt round floor ceil sin cos tan atan2 hypot PI; angles in degrees). Every dimension the customer states must be its own editable parameter with that exact value. Derived values use "expr" and are not editable.
+- Features apply in order to one solid: the first must be "add"; "cut" removes, "keep" intersects. "minus" cuts shapes from this feature only. "repeat" makes count copies stepped by step. "mirror" adds a mirrored copy.
+- Shapes: {"type":"box","size":[x,y,z],"at":[x,y,z]} (at = min corner); {"type":"roundBox","size":[x,y,z],"r":r,"at":[..]} (vertical corners rounded); {"type":"cylinder","r":r,"h":h,"at":[cx,cy,z0],"axis":"z|x|y"} (optional "r2" for a cone); {"type":"extrude","plane":"XY|XZ|YZ","path":[...],"depth":d,"at":offset} (XY: path (x,y) extruded +z from z=at; XZ: path (x,z) extruded +y from y=at; YZ: path (y,z) extruded +x from x=at); {"type":"revolve","path":[...],"at":[cx,cy,z0]} (path in (radius, z), revolved around the vertical axis). Any shape may have "rotate":[rx,ry,rz] (degrees, about its centre or "pivot").
+- Path commands: ["M",u,v] ["L",u,v] ["H",u] ["V",v] ["A",u,v,r] (arc to u,v; r > 0 turns left/counter-clockwise, r < 0 turns right) ["Q",cu,cv,u,v] ["C",c1u,c1v,c2u,c2v,u,v] ["Z"]. Several M...Z loops = holes (even-odd).
+- JOINTS: parts that must fuse overlap by 0.2 mm where hidden; never let two features touch only face-to-face, edge-to-edge or at a point. Cut tools extend at least 1 mm past every face they open.
+- FDM: walls >= 2 x nozzle (0.8 mm), no unsupported span over 30 mm, overhangs <= 45 degrees or bridged, flat base on z = 0, single piece unless asked.
+- requirements: measurable translations of EVERY number and constraint in the brief, using the customer's literal numbers (not parameter names):
+  {"id","label","check":"size","axis":"x|y|z","value":280,"tol":0.05}
+  {"id","label","check":"probe","from":[x,y,z],"dir":"+x|-x|+y|-y|+z|-z|[dx,dy,dz]","value":101,"tol":0.05} (first surface hit: its coordinate along that axis)
+  {"id","label","check":"probe","from":[..],"dir":"+y","measure":"distance","op":">=","value":95} (clear distance, e.g. usable depth)
+  {"id","label","check":"overhang","maxBridge":30} {"id","label","check":"volume","op":"<=","value":400} (cm3)
+  Probe start points must be in open air, where the ray will hit the surface being measured.`;
+function recipePrompt(req, nRefs) {
+  const P = PRINTERS[$("printer").value];
+  return `You are a precision CAD engineer. Write the INSTRUCTIONS that build this part as a parametric recipe. Do not describe what it looks like: specify exact geometry.
+
+Customer request:
+"""${req.slice(0, 4000)}"""
+${nRefs ? `${nRefs} reference image(s) attached.\n` : ""}Printer: Bambu ${P[3]}, build volume ${P[0]} x ${P[1]} x ${P[2]} mm, 0.4 mm nozzle, PLA+ or PETG.
+
+${modeText()}
+
+${DESIGN_RULES}
+
+${RECIPE_SPEC}
+
+Reply with only one JSON object: {"recipe": {...}, "assumptions": [...], "conflicts": [...]}.`;
+}
+function recipeRepairPrompt(req, R, problems) {
+  return `Your recipe was built and measured. Fix ONLY these problems and keep everything else identical (same parameter values and features unless a problem names them).
+
+Customer request:
+"""${req.slice(0, 3000)}"""
+
+Problems found by the geometry engine and the measured checks:
+${problems.map(p => "- " + p).join("\n")}
+
+Current recipe:
+${JSON.stringify(R).slice(0, 30000)}
+
+${modeText()}
+
+${RECIPE_SPEC}
+
+Reply with only one JSON object: {"recipe": {...}, "assumptions": [...], "conflicts": [...]}.`;
+}
+function recipeChangePrompt(R, change, scope) {
+  const f = scope && R.features.find(x => x.id === scope), locked = R.params.filter(p => p.locked && p.expr == null);
+  return `Change this parametric recipe as asked. Return the complete updated recipe.
+
+Requested change:
+"""${change.slice(0, 1500)}"""
+${f ? `MODIFY ONLY THE FEATURE "${f.id}" (${f.label}). Every other feature must build exactly the same geometry as now: don't change parameters that other features use; add a new parameter if this feature needs its own value.` : "You may change any feature."}
+${locked.length ? `LOCKED dimensions (approved; never change them): ${locked.map(p => `${p.id} = ${p.value}`).join(", ")}.` : ""}
+Keep the "requirements" list unless the change explicitly alters a requirement. Keep ids stable.
+
+${modeText()}
+
+${RECIPE_SPEC}
+
+Current recipe:
+${JSON.stringify(R).slice(0, 30000)}
+
+Reply with only one JSON object: {"recipe": {...}, "changed": [...], "assumptions": [...], "conflicts": [...]}.`;
+}
+function unwrapRecipe(d) { const R = d && d.recipe && typeof d.recipe === "object" ? d.recipe : d; if (!R || !R.features) throw new UserError("The AI didn't return a recipe. Try again."); return R; }
+// Build what the AI wrote; measure it; send concrete failures back once.
+async function aiRecipe() {
+  const req = $("prompt").value.trim(), st = $("aiRecipeStatus");
+  if (!req) { st.className = "status err"; st.textContent = "Describe the part first."; return; }
+  if (!S.aiOn || !sampleApi) { st.className = "status err"; st.textContent = "AI recipes need Claude, which isn't available in this copy of the app. Ask Claude in chat for a recipe and use Import recipe or Paste a recipe."; return; }
+  $("aiRecipeBtn").disabled = true; st.className = "status"; st.textContent = `Writing the recipe (${designMode()} mode)…`;
+  try {
+    const refs = designMode() === "reference" || S.refs.length ? await refBlobs() : [], opts = { cache: false }; if (refs.length) opts.images = refs;
+    let d = await aiJson(recipePrompt(req, refs.length), opts), R = unwrapRecipe(d), notes = d;
+    const attempt = async R => {
+      const errs = rxValidate(R); if (errs.length) return { problems: errs };
+      const ok = await startRecipe(R, st); if (!ok) return { problems: [st.textContent] };
+      for (let i = 0; i < 200 && !S.base; i++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 300));
+      const c = complianceScore(), fails = c.items.filter(i => !i.pass).map(i => `${i.label}: measured ${i.measured}`);
+      if (S.rxOut && S.rxOut.badEdges) fails.push(rxDefectText(S.rxOut).trim());
+      return { problems: fails, score: c };
+    };
+    let r = await attempt(R);
+    if (r.problems.length) {
+      st.textContent = `First build: ${r.score ? r.score.score + "% compliant" : "didn't build"}. Sending ${r.problems.length} measured problem${r.problems.length === 1 ? "" : "s"} back for one repair…`;
+      const d2 = await aiJson(recipeRepairPrompt(req, R, r.problems), { cache: false }); const R2 = unwrapRecipe(d2), r2 = await attempt(R2);
+      if (!r2.problems.length || (r2.score && (!r.score || r2.score.score >= r.score.score))) { R = R2; r = r2; notes = d2; } else await startRecipe(R, st);
+    }
+    S.spec = { ...S.spec, request: req, aiNotes: { assumptions: aiList(notes.assumptions), conflicts: aiList(notes.conflicts), mode: designMode() } };
+    S.design = { kind: "recipe", d: { assumptions: notes.assumptions, conflicts: notes.conflicts }, req };
+    const sc = r.score ? `${r.score.score}% compliant (${r.score.passed}/${r.score.total} measured checks)` : "built";
+    st.className = r.problems.length ? "status err" : "status ok";
+    st.textContent = `Recipe ${sc}.` + (r.problems.length ? " Still failing: " + r.problems.slice(0, 4).join("; ") + "." : "") + aiNotes(notes) + " Check the sizes in Live dimensions and the score in Preview.";
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = aiError(e); }
+  finally { $("aiRecipeBtn").disabled = false; }
+}
+// AI change to a recipe part, limited to the selected feature and never touching locked dimensions.
+async function aiRecipeChange() {
+  const R = S.spec && S.spec.recipe, ch = $("rcAiText").value.trim(), st = $("rcEdStatus"); if (!R || !ch) return;
+  if (!S.aiOn || !sampleApi) { st.className = "status err"; st.textContent = "AI changes need Claude, which isn't available in this copy. Edit the dimensions above, or ask Claude in chat for an updated recipe and import it."; return; }
+  $("rcAiBtn").disabled = true; st.className = "status"; st.textContent = ED.scope ? `Asking AI to change only "${(R.features.find(f => f.id === ED.scope) || {}).label}"…` : "Asking AI for the change…";
+  try {
+    const before = complianceScore(), d = await aiJson(recipeChangePrompt(R, ch, ED.scope), { cache: false }), N = unwrapRecipe(d);
+    for (const p of N.params) { const o = R.params.find(x => x.id === p.id); if (o && o.locked) p.locked = true; }
+    const errs = rxValidate(N), probs = errs.length ? errs : rxScopeCheck(R, N, ED.scope);
+    if (probs.length) { st.className = "status err"; st.textContent = "AI change refused, nothing changed: " + probs.join("; ") + "."; return; }
+    await rebuildRecipe(N, st); const after = complianceScore();
+    st.className = after.score >= before.score ? "status ok" : "status err";
+    st.textContent = `Changed.${aiNotes(d)} Compliance ${before.score}% → ${after.score}%.` + (after.score < before.score ? " It got worse: undo (↶) or adjust." : "");
+    $("rcAiText").value = ""; renderRecipeEditor();
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = aiError(e); }
+  finally { $("rcAiBtn").disabled = false; }
+}
+$("aiRecipeBtn").onclick = aiRecipe; $("rcAiBtn").onclick = aiRecipeChange;
+try { const m = localStorage.getItem("omni-mode"); if (m && MODES[m]) $("aiMode").value = m; } catch (e) {}
+$("aiMode").addEventListener("input", () => { try { localStorage.setItem("omni-mode", $("aiMode").value); } catch (e) {} $("aiModeNote").textContent = MODES[designMode()]; });
+$("aiModeNote").textContent = MODES[designMode()];
 
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
