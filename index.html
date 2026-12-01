@@ -741,6 +741,14 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <ul class="checks" id="apprP"></ul>
         <img id="rvImg" class="hidden" alt="Design review sheet" style="width:100%;margin-top:10px;border-radius:10px;background:#fff">
       </section>
+      <section class="card c" id="versionsCard">
+        <h3>Versions</h3>
+        <p class="note">Save a version before you change something. Each version lists exactly what changed since the one before, and Restore brings it back exactly as it was. Approving saves a version too. Versions last until you close the app; use Save to Saved to keep a design.</p>
+        <div class="row"><label class="f" for="vsNote">Note (optional)<input type="text" id="vsNote" maxlength="60" placeholder="e.g. customer's first proof"></label></div>
+        <div class="btns"><button class="btn small primary" id="vsSave">Save version</button></div>
+        <p class="status" id="vsStatus"></p>
+        <ul class="checks" id="vsList"></ul>
+      </section>
     </div>
 
     <!-- EXPORT -->
@@ -2043,6 +2051,7 @@ function renderChecks() {
   const html = S.checks.map(c => `<li class="${c[0] === "ok" ? "" : c[0]}">${c[1]}</li>`).join("");
   for (const id of ["checksM", "checksP", "checksE"]) $(id).innerHTML = html;
   if (typeof renderApproval === "function") renderApproval();
+  if (typeof renderVersions === "function" && typeof VS !== "undefined") renderVersions();
 }
 
 /* =========================================================
@@ -5361,10 +5370,47 @@ function approveDesign() {
   const st = $("rvStatus"), cur = rvState(); if (!cur) return;
   if (!RV.sheet || RV.sheet.key !== cur.key) { st.className = "status err"; st.textContent = "The design changed after this sheet was drawn. Make a new review sheet first."; return; }
   S.approval = { key: cur.key, feats: cur.feats, at: new Date() };
-  st.className = "status ok"; st.textContent = "Approved. Downloads now carry this exact geometry."; renderApproval();
+  const v = saveVersion("approved"); st.className = "status ok"; st.textContent = "Approved" + (v ? ` and saved as v${v.id}` : "") + ". Downloads now carry this exact geometry."; renderApproval();
 }
 $("rvMake").onclick = makeReviewSheet; $("rvDl").onclick = downloadReviewSheet; $("rvApprove").onclick = approveDesign;
 
+/* =========================================================
+   Versions (Precision 3D rule 8): named snapshots you can restore, each with a summary of exactly what changed.
+   Kept for this session; Save to Saved keeps the current design on the device.
+   ========================================================= */
+const VS = { list: [], n: 0 };
+function vsLabel(id) { const l = document.querySelector(`label[for="${id}"]`); return l ? (l.childNodes[0] && l.childNodes[0].textContent || l.textContent).trim().replace(/\s+/g, " ") : id; }
+function vsCapture() { const st = rvState(); return { snap: snapNow(), feats: st.feats, key: st.key, controls: controlState(), spec: { ...S.spec } }; }
+function vsDiff(a, b) { // exact differences between two captured versions
+  const out = rvDiff(a.feats, b.feats).filter(x => !/^Shells/.test(x)).map(x => /^Solid volume/.test(x) ? "Solid volume: " + (x.match(/[\d.]+ cm³/g) || []).join(" → ") : x);
+  for (const k of new Set([...Object.keys(a.controls), ...Object.keys(b.controls)])) if (String(a.controls[k]) !== String(b.controls[k]) && k !== "fname") out.push(`${vsLabel(k)}: ${a.controls[k] ?? "—"} → ${b.controls[k] ?? "—"}`);
+  for (const k of new Set([...Object.keys(a.spec), ...Object.keys(b.spec)])) { const x = a.spec[k], y = b.spec[k]; if (typeof x !== "object" && typeof y !== "object" && String(x) !== String(y)) out.push(`${k}: ${x ?? "—"} → ${y ?? "—"}`); }
+  if (a.snap.filament !== b.snap.filament) out.push(`filament: ${filamentName(a.snap.filament)} → ${filamentName(b.snap.filament)}`);
+  if (!out.length && a.key !== b.key) out.push("the mesh changed (same measured features)");
+  return out;
+}
+function saveVersion(note) {
+  if (!S.base || !S.spec) return null;
+  const cap = vsCapture(), prev = VS.list[VS.list.length - 1];
+  if (prev && prev.key === cap.key && !vsDiff(prev, cap).length) { if (note && !prev.note.includes(note)) prev.note += " · " + note; renderVersions(); return prev; }
+  const v = { ...cap, id: ++VS.n, at: new Date(), note: note || "", changes: prev ? vsDiff(prev, cap) : ["first version"] };
+  VS.list.push(v); renderVersions(); return v;
+}
+async function restoreVersion(id) {
+  const v = VS.list.find(x => x.id === id), st = $("vsStatus"); if (!v) return;
+  const before = vsCapture(); await histApply(v.snap); histPush();
+  for (let i = 0; i < 60 && (!S.base || rvState().key !== v.key); i++) await new Promise(r => setTimeout(r, 100));
+  const ch = vsDiff(before, vsCapture()), same = rvState().key === v.key;
+  st.className = same ? "status ok" : "status err";
+  st.textContent = (same ? `Restored v${v.id}. ` : `Restored v${v.id}, but the rebuilt mesh differs from the saved one. Check it before exporting. `) + (ch.length ? "Changed back: " + ch.join("; ") + "." : "Nothing differed.");
+  renderChecks();
+}
+function renderVersions() {
+  const cur = S.base ? rvState().key : null;
+  $("vsList").innerHTML = VS.list.slice().reverse().map(v => `<li class="${v.key === cur ? "" : "warn"}"><b>v${v.id}</b> · ${v.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${esc(v.feats[0][1])}${v.note ? " · " + esc(v.note) : ""}${v.key === cur ? " · <b>current</b>" : ""}<br><span class="muted">${v.changes.map(esc).join("; ")}</span><br><button class="btn small" data-vs="${v.id}">Restore v${v.id}</button></li>`).join("") || `<li>No versions yet. Save one before you make changes.</li>`;
+  $("vsList").querySelectorAll("[data-vs]").forEach(b => b.onclick = () => restoreVersion(+b.dataset.vs));
+}
+$("vsSave").onclick = () => { const v = saveVersion($("vsNote").value.trim()); $("vsNote").value = ""; $("vsStatus").className = "status ok"; $("vsStatus").textContent = v ? `Saved v${v.id}.` : ""; };
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
 setAI(S.aiOn); calLoad(); calRender();
