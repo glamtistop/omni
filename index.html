@@ -748,6 +748,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       <section class="card c">
         <h3>Approval</h3>
         <ul class="checks" id="apprE"></ul>
+        <label class="check"><input type="checkbox" id="xForce"> Export model files anyway when a check fails or the design isn't approved. Their file names get <b>_UNVERIFIED</b>.</label>
       </section>
       <section class="card c">
         <h3>Files</h3>
@@ -2932,6 +2933,7 @@ function modelMaterial() { const f = FIL_FIN[$("pbrFil").value] || FIL_FIN.basic
 async function exportModel(fmt, opts) {
   const st = $("fmtStatus"); if (!S.base) return; if (draftGuard(st)) return; if (S.exporting) { st.textContent = "An export is already running."; return; }
   if (fmt === "stl" && !polySettings().print) return exportFile("stl", st);
+  const gate = exportGate(fmt, st); if (!gate) return;
   S.exporting = new AbortController(); st.className = "status"; st.textContent = `Building ${fmt.toUpperCase()}…`; await new Promise(r => setTimeout(r, 20));
   try {
     const name = exportName().name, stamp = stampNow(), d = S.dims, sz = `${n1(d.x)}x${n1(d.y)}x${n1(d.z)}mm`, ps = polySettings(), mat = modelMaterial(), tex = opts && opts.tex ? await opts.tex() : null;
@@ -2949,6 +2951,7 @@ async function exportModel(fmt, opts) {
       if (fmt === "obj") { const o = writeOBJ(M, ps.quads, mat, name, tex), files = [{ name: name + ".obj", data: o.obj }, { name: name + ".mtl", data: o.mtl }]; if (tex) for (const k of ["baseColor", "roughness", "metallic", "normal"]) if (tex.maps[k]) files.push({ name: `${name}_${k}.png`, data: tex.maps[k] }); fname = `${base}_OBJ_${stamp}.zip`; data = zip(files); }
     }
     if (data instanceof Blob) data = new Uint8Array(await data.arrayBuffer());
+    if (gate.tag) fname = fname.replace(/(\.\w+)$/, gate.tag + "$1");
     const zipIt = dlApi && !S.sink && !/\.zip$/.test(fname), res = zipIt ? await saveFile(fname.replace(/\.\w+$/, ".zip"), zip([{ name: fname, data }])) : await saveFile(fname, data);
     st.className = res === "saved" ? "status ok" : "status"; st.textContent = res === "saved" ? `Saved ${fname}${zipIt ? " (inside a .zip)" : ""} · ${(data.length / 1024).toFixed(0)} KB.` : res === "declined" ? "Download cancelled." : "Another download is still open. Try again in a moment.";
     return { fname, data };
@@ -3971,10 +3974,24 @@ function renderAccuracy() {
   $("accuracy").innerHTML = `<li class="${r.ok ? "" : "bad"}"><b>${r.ok ? "Export checks passed: dimensions verified" : "Export checks failed: files are not labeled exact"}</b></li>` + r.rows.map(x => `<li class="${tag[x[0]]}"><b>${lab[x[0]]}</b>&nbsp;${x[1]}</li>`).join("");
   S.lastChecks = r;
 }
+// Precision 3D rule 7: model files only leave the app when every export check passes and the design is approved (rule 5).
+const MODEL_KINDS = ["stl", "stand", "all", "3mf", "obj", "glb", "fbx", "usdz", "step"];
+function exportGate(kind, st) {
+  if (!MODEL_KINDS.includes(kind)) return { tag: "" };
+  const chk = exportChecks(), a = approvalStatus(), why = [];
+  if (!chk.ok) why.push("export checks failed (" + chk.rows.filter(r => r[0] === "fail").map(r => r[1].replace(/<[^>]+>/g, "").split(/[.:]/)[0]).join("; ") + ")");
+  if (a.state === "none") why.push("the design isn't approved yet (Preview ▸ Make review sheet ▸ Approve)");
+  if (a.state === "stale") why.push("the design changed since you approved it: " + a.changes.join("; "));
+  if (!why.length) return { tag: "" };
+  if (!$("xForce").checked) { st.className = "status err"; st.textContent = "Not exported: " + why.join(". ") + ". Fix it, or tick Export anyway in Approval."; return null; }
+  return { tag: "_UNVERIFIED", why };
+}
 async function exportFile(which, statusEl) {
   const st = statusEl || $("xStatus"); if (!S.base || !S.surf) return; if (draftGuard(st)) return;
   if (S.exporting) { st.textContent = "An export is already running."; return; }
-  const F = fileNames(stampNow()), dpi = +$("dpi").value, bleed = +$("bleed").value || 0, cal = calib(), ctl = new AbortController();
+  const gate = exportGate(which, st); if (!gate) return;
+  const F = fileNames(stampNow()); if (gate.tag) for (const k in F) if (k !== "name") F[k] += gate.tag;
+  const dpi = +$("dpi").value, bleed = +$("bleed").value || 0, cal = calib(), ctl = new AbortController();
   S.exporting = ctl; $("xCancel").classList.remove("hidden"); st.className = "status"; st.textContent = "Building files…";
   const prog = label => p => { st.textContent = `${label}… ${Math.round(p * 100)}%`; };
   try {
