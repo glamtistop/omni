@@ -352,6 +352,15 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     </div>
     <input type="file" id="stlFile" accept=".stl,model/stl" class="hidden">
   </div>
+  <section class="mvcard" id="recipeCard">
+    <h2 class="sec">Precision builder · built from a recipe · no credits</h2>
+    <p class="note">For furniture, stands, shelves, trays and other real 3D parts. A recipe is a written list of exact dimensions and named features (add, cut, keep), built as a watertight solid in millimetres. Change a dimension later and only the affected features rebuild.</p>
+    <div class="row"><label class="f" for="rcTpl">Recipe<select id="rcTpl"></select></label></div>
+    <div class="btns"><button class="btn primary" id="rcBuild">Build from recipe</button><button class="btn" id="rcImport">Import recipe .json</button></div>
+    <input type="file" id="rcFile" accept=".json,application/json" class="hidden">
+    <details class="help"><summary>Paste a recipe</summary><textarea id="rcPaste" rows="6" placeholder='{"recipe":1,"name":"…","params":[…],"features":[…]}' style="width:100%"></textarea><div class="btns"><button class="btn small" id="rcPasteGo">Build pasted recipe</button></div></details>
+    <p class="status" id="rcStatus"></p>
+  </section>
   <section class="aicard ai">
     <h2 class="sec" style="margin:0">AI assist <span class="credit">Uses Claude credits</span></h2>
     <p class="note">Optional. Describe an idea and Claude draws 3 design options, using any uploaded images as references. Each Generate uses about 3 Claude requests.</p>
@@ -4970,6 +4979,7 @@ async function importStlObject(st, draft) {
 // dimensions
 function setDim(k, v) {
   if (!(v > 0) || !S.spec) return;
+  if (S.spec.recipe) { writeDims(); showMsg("This part is built from a recipe, so it is never stretched. Change sizes in Live dimensions."); setTimeout(() => showMsg(""), 4000); return; }
   if (S.spec.nfc && S.spec.nfc.on && S.spec.nfc.autoSize !== false) { S.spec.nfc.autoSize = false; $("nfcAuto").checked = false; } // your size wins; the app only recommends
   if (boxOn()) { S.box[k] = +(+v).toFixed(3); saveBox(); if (S.spec.kind === "shape") { S.dims[k] = S.box[k]; } else if (k === "z") S.dims.z = S.box.z; pinUi(); writeDims(); scheduleGeo(); return; }
   if (S.lock && k !== "z" && S.spec.kind === "shape" && (S.spec.ring !== "none" || standStem(S.spec))) return setDimKeepTab(k, v);
@@ -5523,6 +5533,298 @@ $("profileSel").innerHTML = PROFILES.map(([k, l]) => `<option value="${k}">${l} 
 $("profileSel").addEventListener("input", () => setProfile($("profileSel").value));
 $("printer").addEventListener("input", () => { if ($("profileSel").value !== $("printer").value && [...$("profileSel").options].some(o => o.value === $("printer").value)) $("profileSel").value = $("printer").value; });
 setProfile((() => { try { return localStorage.getItem("omni-printer") || "x1"; } catch (e) { return "x1"; } })(), true);
+/* =========================================================
+   Recipe engine: the model is built from written instructions (a recipe), not guessed from a picture.
+   A recipe = named dimension parameters + an ordered list of named features (add / cut / keep) + measurable
+   requirements. manifold-3d builds every feature as a guaranteed-manifold solid in millimetres. Features are
+   cached by their resolved numbers, so changing one dimension rebuilds only the features that use it.
+   ========================================================= */
+const MANIFOLD_URL = "https://cdn.jsdelivr.net/npm/manifold-3d@3.5.5/manifold.js";
+const RX = { wasm: null, loading: null, cache: new Map() };
+async function manifoldLib() {
+  if (RX.wasm) return RX.wasm;
+  if (!RX.loading) RX.loading = (async () => { const mod = await import(MANIFOLD_URL); const w = await mod.default(); w.setup(); RX.wasm = w; return w; })().catch(e => { RX.loading = null; throw new UserError("The precision geometry engine couldn't load. Connect to the internet once so it can be saved for offline use."); });
+  return RX.loading;
+}
+// ---- safe formula evaluator: numbers, parameter names, + - * / ^ %, ( ), min max abs sqrt round floor ceil sin cos tan atan2 hypot, PI
+const RFN = { min: Math.min, max: Math.max, abs: Math.abs, sqrt: Math.sqrt, round: Math.round, floor: Math.floor, ceil: Math.ceil, sin: x => Math.sin(x * Math.PI / 180), cos: x => Math.cos(x * Math.PI / 180), tan: x => Math.tan(x * Math.PI / 180), atan2: (y, x) => Math.atan2(y, x) * 180 / Math.PI, hypot: Math.hypot };
+function rxEval(expr, vars) {
+  if (typeof expr === "number") return expr;
+  if (typeof expr !== "string") throw new Error("Bad value: " + JSON.stringify(expr));
+  const tk = expr.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/^%(),]/g) || [], src = expr.replace(/\s+/g, "");
+  if (tk.join("") !== src) throw new Error(`"${expr}" has characters a formula can't use.`);
+  let i = 0; const peek = () => tk[i], next = () => tk[i++];
+  const prim = () => {
+    const t = next(); if (t === undefined) throw new Error(`"${expr}" ends too early.`);
+    if (t === "(") { const v = add(); if (next() !== ")") throw new Error(`Missing ) in "${expr}".`); return v; }
+    if (t === "-") return -pow(); if (t === "+") return pow();
+    if (/^[\d.]/.test(t)) return parseFloat(t);
+    if (t === "PI") return Math.PI;
+    if (RFN[t] && peek() === "(") { next(); const a = []; if (peek() !== ")") { a.push(add()); while (peek() === ",") { next(); a.push(add()); } } if (next() !== ")") throw new Error(`Missing ) in "${expr}".`); return RFN[t](...a); }
+    if (Object.prototype.hasOwnProperty.call(vars, t)) return vars[t];
+    throw new Error(`Unknown name "${t}" in "${expr}".`);
+  };
+  const pow = () => { let v = prim(); if (peek() === "^") { next(); v = Math.pow(v, pow()); } return v; };
+  const mul = () => { let v = pow(); while (["*", "/", "%"].includes(peek())) { const o = next(), r = pow(); v = o === "*" ? v * r : o === "/" ? v / r : v % r; } return v; };
+  const add = () => { let v = mul(); while (["+", "-"].includes(peek())) { const o = next(), r = mul(); v = o === "+" ? v + r : v - r; } return v; };
+  const v = add(); if (i !== tk.length) throw new Error(`Unexpected "${tk[i]}" in "${expr}".`);
+  if (!Number.isFinite(v)) throw new Error(`"${expr}" doesn't give a number.`); return v;
+}
+function rxNames(expr) { return typeof expr === "string" ? (expr.match(/[A-Za-z_]\w*/g) || []).filter(n => !RFN[n] && n !== "PI") : []; }
+// parameter values: editable values + derived formulas, resolved in dependency order
+function rxVars(R) {
+  const vars = {}, left = R.params.slice();
+  for (let pass = 0; left.length && pass < 50; pass++) for (let k = left.length - 1; k >= 0; k--) {
+    const p = left[k], src = p.expr != null ? p.expr : p.value;
+    if (rxNames(src).every(n => n in vars)) { vars[p.id] = rxEval(src, vars); left.splice(k, 1); }
+  }
+  if (left.length) throw new Error("These parameters refer to something that doesn't exist or to each other: " + left.map(p => p.id).join(", "));
+  return vars;
+}
+// ---- 2D paths. Commands (u, v in the sketch plane, mm): ["M",u,v] ["L",u,v] ["H",u] ["V",v]
+// ["A",u,v,r] arc to (u,v), r > 0 turns left (counter-clockwise), r < 0 turns right; ["Q",cu,cv,u,v]; ["C",c1u,c1v,c2u,c2v,u,v]; ["Z"]
+function rxPath(path, vars) {
+  const loops = []; let cur = null, x = 0, y = 0;
+  const ev = v => rxEval(v, vars), push = (a, b) => { cur.push([a, b]); x = a; y = b; };
+  for (const c of path) {
+    const op = String(c[0]).toUpperCase(), a = c.slice(1).map(ev);
+    if (op === "M") { cur = []; loops.push(cur); push(a[0], a[1]); continue; }
+    if (!cur) throw new Error("A path must start with M.");
+    if (op === "L") push(a[0], a[1]); else if (op === "H") push(a[0], y); else if (op === "V") push(x, a[0]);
+    else if (op === "A") {
+      const [u, v, r] = a, dx = u - x, dy = v - y, h = Math.hypot(dx, dy) / 2; if (h < 1e-9) continue;
+      const R = Math.max(Math.abs(r), h), d = Math.sqrt(Math.max(0, R * R - h * h)), mx = (x + u) / 2, my = (y + v) / 2, s = r > 0 ? 1 : -1;
+      const cx = mx - s * dy / (2 * h) * d, cy = my + s * dx / (2 * h) * d; let a0 = Math.atan2(y - cy, x - cx), a1 = Math.atan2(v - cy, u - cx);
+      if (s > 0) { while (a1 <= a0) a1 += 2 * Math.PI; } else { while (a1 >= a0) a1 -= 2 * Math.PI; }
+      const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 36))); for (let k = 1; k <= n; k++) { const t = a0 + (a1 - a0) * k / n; push(cx + R * Math.cos(t), cy + R * Math.sin(t)); }
+    } else if (op === "Q" || op === "C") {
+      const P = op === "Q" ? [[x, y], [a[0], a[1]], [a[0], a[1]], [a[2], a[3]]].map((p, k) => k === 1 ? [x + 2 / 3 * (a[0] - x), y + 2 / 3 * (a[1] - y)] : k === 2 ? [a[2] + 2 / 3 * (a[0] - a[2]), a[3] + 2 / 3 * (a[1] - a[3])] : p) : [[x, y], [a[0], a[1]], [a[2], a[3]], [a[4], a[5]]];
+      const n = 32; for (let k = 1; k <= n; k++) { const t = k / n, m = 1 - t; push(m * m * m * P[0][0] + 3 * m * m * t * P[1][0] + 3 * m * t * t * P[2][0] + t * t * t * P[3][0], m * m * m * P[0][1] + 3 * m * m * t * P[1][1] + 3 * m * t * t * P[2][1] + t * t * t * P[3][1]); }
+    } else if (op === "Z") { cur = null; }
+    else throw new Error(`Unknown path command "${c[0]}".`);
+  }
+  return loops.map(l => { const o = l.filter((p, k) => k === 0 || Math.hypot(p[0] - l[k - 1][0], p[1] - l[k - 1][1]) > 1e-6); if (o.length > 2 && Math.hypot(o[0][0] - o[o.length - 1][0], o[0][1] - o[o.length - 1][1]) < 1e-6) o.pop(); return o; }).filter(l => l.length >= 3);
+}
+const RX_PLANE = { XY: (at) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, at, 1], XZ: (at) => [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, at, 0, 1], YZ: (at) => [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, at, 0, 0, 1] };
+// ---- one shape → Manifold
+function rxShape(W, sh, vars) {
+  const ev = v => rxEval(v, vars), v3 = (a, d) => (a || d || [0, 0, 0]).map(ev), { Manifold, CrossSection } = W;
+  let m; const t = sh.type;
+  if (t === "box") { const s = v3(sh.size), at = v3(sh.at); if (s.some(x => x <= 0)) throw new Error("A box needs positive sizes."); m = Manifold.cube(s, false).translate(at); }
+  else if (t === "roundBox") { const s = v3(sh.size), at = v3(sh.at), r = Math.min(ev(sh.r || 0), s[0] / 2 - 1e-3, s[1] / 2 - 1e-3); const pts = r > 0 ? rxPath([["M", r, 0], ["L", s[0] - r, 0], ["A", s[0], r, r], ["L", s[0], s[1] - r], ["A", s[0] - r, s[1], r], ["L", r, s[1]], ["A", 0, s[1] - r, r], ["L", 0, r], ["A", r, 0, r], ["Z"]], vars) : [[[0, 0], [s[0], 0], [s[0], s[1]], [0, s[1]]]]; m = Manifold.extrude(new CrossSection(pts, "EvenOdd"), s[2]).translate(at); }
+  else if (t === "cylinder") { const r = sh.d != null ? ev(sh.d) / 2 : ev(sh.r), r2 = sh.r2 != null ? ev(sh.r2) : r, h = ev(sh.h), at = v3(sh.at), seg = Math.max(24, Math.min(256, Math.ceil(2 * Math.PI * Math.max(r, r2) / 0.6))); m = Manifold.cylinder(h, r, r2, seg); if (sh.axis === "x") m = m.rotate([0, 90, 0]); else if (sh.axis === "y") m = m.rotate([-90, 0, 0]); m = m.translate(at); }
+  else if (t === "extrude") { const loops = rxPath(sh.path, vars), d = ev(sh.depth), pl = RX_PLANE[sh.plane || "XY"]; if (!pl) throw new Error(`Unknown plane "${sh.plane}".`); if (!loops.length) throw new Error("The path has no closed area."); m = Manifold.extrude(new CrossSection(loops, "EvenOdd"), d).transform(pl(ev(sh.at || 0))); }
+  else if (t === "revolve") { const loops = rxPath(sh.path, vars), at = v3(sh.at); m = Manifold.revolve(new CrossSection(loops, "EvenOdd"), 96, sh.degrees != null ? ev(sh.degrees) : 360).translate(at); }
+  else throw new Error(`Unknown shape type "${t}".`);
+  if (sh.rotate) { const r = v3(sh.rotate), bb = m.boundingBox(), c = [0, 1, 2].map(k => (bb.min[k] + bb.max[k]) / 2), pv = sh.pivot ? v3(sh.pivot) : c; m = m.translate(pv.map(x => -x)).rotate(r).translate(pv); }
+  return m;
+}
+function rxFeatureKey(f, vars) { // the feature with every formula replaced by its number: same key = same geometry
+  const num = o => { if (typeof o !== "string") return o; try { return +rxEval(o, vars).toFixed(6); } catch (e) { return o; } };
+  const WORDS = new Set(["type", "op", "plane", "axis", "keep"]);
+  const walk = (o, key) => {
+    if (key === "path" && Array.isArray(o)) return o.map(c => [c[0], ...c.slice(1).map(num)]);
+    if (Array.isArray(o)) return o.map(x => walk(x));
+    if (o && typeof o === "object") return Object.fromEntries(Object.entries(o).filter(([k]) => !["label", "note", "id", "enabled"].includes(k)).map(([k, v]) => [k, WORDS.has(k) ? v : walk(v, k)]));
+    return num(o);
+  };
+  return JSON.stringify(walk(f));
+}
+function rxFeature(W, f, vars) {
+  const key = rxFeatureKey(f, vars); if (RX.cache.has(key)) return { m: RX.cache.get(key), cached: true, key };
+  const tmp = [], keep = x => (tmp.push(x), x);
+  let m = keep(rxShape(W, f.shape, vars));
+  if (f.minus && f.minus.length) m = keep(W.Manifold.difference([m, ...f.minus.map(s => keep(rxShape(W, s, vars)))]));
+  if (f.repeat) { const n = Math.round(rxEval(f.repeat.count, vars)), st = (f.repeat.step || [0, 0, 0]).map(v => rxEval(v, vars)); if (n < 1 || n > 500) throw new Error(`"${f.label || f.id}" repeat count must be 1 to 500.`); const all = []; for (let k = 0; k < n; k++) all.push(keep(m.translate(st.map(x => x * k)))); m = keep(W.Manifold.union(all)); }
+  if (f.mirror) { const ax = { x: 0, y: 1, z: 2 }[f.mirror.axis || "x"], about = rxEval(f.mirror.about != null ? f.mirror.about : 0, vars), n = [0, 0, 0]; n[ax] = 1; const mm = keep(keep(m.mirror(n)).translate(n.map(x => x * 2 * about))); m = f.mirror.keep === false ? mm : keep(W.Manifold.union([m, mm])); }
+  for (const x of tmp) if (x !== m) try { x.delete(); } catch (e) {}
+  if (RX.cache.size > 400) RX.cache.clear(); RX.cache.set(key, m);
+  return { m, cached: false, key };
+}
+// Builds a recipe. Returns { tris (Float32Array, plate mm), vars, features: [{ id, label, volume, cached }], ms }
+async function buildRecipe(R) {
+  const W = await manifoldLib(), t0 = performance.now(), vars = rxVars(R), feats = [];
+  let acc = null; const own = new Set(); // intermediate results this build created (cached feature solids are kept)
+  const swap = n => { if (acc && own.has(acc)) { try { acc.delete(); } catch (e) {} own.delete(acc); } acc = n; own.add(n); };
+  for (const f of R.features) {
+    if (f.enabled === false) continue;
+    let r; try { r = rxFeature(W, f, vars); } catch (e) { throw new UserError(`Feature "${f.label || f.id}": ${e.message}`); }
+    const op = f.op || "add";
+    if (!acc) { if (op !== "add") throw new UserError(`The first feature ("${f.label || f.id}") must add material.`); acc = r.m; }
+    else if (op === "add") swap(W.Manifold.union([acc, r.m])); else if (op === "cut") swap(W.Manifold.difference([acc, r.m])); else if (op === "keep") swap(W.Manifold.intersection([acc, r.m]));
+    else throw new UserError(`Feature "${f.label || f.id}": op must be add, cut or keep.`);
+    feats.push({ id: f.id, label: f.label || f.id, op, volume: r.m.volume(), cached: r.cached, key: r.key });
+  }
+  if (!acc || acc.isEmpty()) throw new UserError("The recipe made no solid.");
+  const st = acc.status(), stv = st && typeof st === "object" ? st.value : st; if (stv && stv !== 0 && stv !== "NoError") throw new UserError("The geometry engine reported an error (" + (st.constructor && st.constructor.name || stv) + ").");
+  // Export triangles, welded on a 0.001 mm grid (the precision of the app's and most slicers' checks; points move
+  // by under a micron). Triangles that are flat or collapse when welded carry no surface and are dropped: the engine
+  // keeps such slivers in its topology, but a slicer would read them as non-manifold edges.
+  const mesh = acc.getMesh(), np = mesh.numProp, V = mesh.vertProperties, T = mesh.triVerts, nv = V.length / np;
+  const rep = new Int32Array(nv), grid = new Map();
+  for (let i = 0; i < nv; i++) { const k = Math.round(V[i * np] * 1000) + "," + Math.round(V[i * np + 1] * 1000) + "," + Math.round(V[i * np + 2] * 1000); const r = grid.get(k); if (r === undefined) { grid.set(k, i); rep[i] = i; } else rep[i] = r; }
+  const keepT = []; let zero = 0;
+  for (let t = 0; t < T.length; t += 3) {
+    const ia = rep[T[t]], ib = rep[T[t + 1]], ic = rep[T[t + 2]]; if (ia === ib || ib === ic || ia === ic) { zero++; continue; }
+    const a = ia * np, b = ib * np, c = ic * np, ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 2e-6) { zero++; continue; } keepT.push([ia, ib, ic]);
+  }
+  const tris = new Float32Array(keepT.length * 9);
+  keepT.forEach((tv, n) => { for (let k = 0; k < 3; k++) { const o = tv[k] * np; tris[n * 9 + k * 3] = V[o]; tris[n * 9 + k * 3 + 1] = V[o + 1]; tris[n * 9 + k * 3 + 2] = V[o + 2]; } });
+  // edges not shared by exactly two triangles after welding = what a slicer would flag
+  const em = new Map(); let bad = 0, badAt = null;
+  for (const tv of keepT) for (let e = 0; e < 3; e++) { const p = tv[e], q = tv[(e + 1) % 3], k = p < q ? p * nv + q : q * nv + p; em.set(k, (em.get(k) || 0) + 1); }
+  for (const [k, n] of em) if (n !== 2) { bad++; if (!badAt) { const v = Math.floor(k / nv); badAt = [V[v * np], V[v * np + 1], V[v * np + 2]].map(x => +x.toFixed(2)); } }
+  const parts = acc.decompose(), out = { tris, vars, features: feats, volume: acc.volume(), genus: acc.genus(), ms: performance.now() - t0, bodies: parts.length, repaired: zero, badEdges: bad, badAt };
+  for (const x of parts) try { x.delete(); } catch (e) {} if (own.has(acc)) try { acc.delete(); } catch (e) {}
+  return out;
+}
+function rxValidate(R) { // structural checks before building, with plain messages
+  const errs = [];
+  if (!R || typeof R !== "object") return ["The recipe isn't a JSON object."];
+  if (!Array.isArray(R.params)) errs.push("params must be a list."); if (!Array.isArray(R.features) || !R.features.length) errs.push("features must be a non-empty list.");
+  const ids = new Set(); for (const p of R.params || []) { if (!/^[A-Za-z_]\w*$/.test(p.id || "")) errs.push(`Parameter id "${p.id}" must be a simple name.`); if (ids.has(p.id)) errs.push(`Parameter "${p.id}" appears twice.`); ids.add(p.id); if (p.expr == null && typeof p.value !== "number") errs.push(`Parameter "${p.id}" needs a number value or an expr.`); }
+  const fids = new Set(); for (const f of R.features || []) { if (!f.id) errs.push("Every feature needs an id."); if (fids.has(f.id)) errs.push(`Feature "${f.id}" appears twice.`); fids.add(f.id); if (!f.shape || !f.shape.type) errs.push(`Feature "${f.id}" needs a shape with a type.`); }
+  return errs;
+}
+// which parameters each feature depends on (directly or through derived parameters)
+function rxDeps(R) {
+  const direct = new Map(R.params.map(p => [p.id, new Set(rxNames(p.expr != null ? p.expr : p.value))]));
+  const close = names => { const out = new Set(), st = [...names]; while (st.length) { const n = st.pop(); if (out.has(n)) continue; out.add(n); for (const d of direct.get(n) || []) st.push(d); } return out; };
+  const scan = o => Array.isArray(o) ? o.flatMap(scan) : o && typeof o === "object" ? Object.entries(o).filter(([k]) => !["label", "note", "id"].includes(k)).flatMap(([, v]) => scan(v)) : rxNames(o);
+  return new Map(R.features.map(f => [f.id, close(scan(f))]));
+}
+/* Built-in recipes. Requirements are measurable checks taken from the customer's brief; the compliance score runs them on the built mesh. */
+const RECIPES = {
+  "perfume-shelf-2tier": {
+    recipe: 1, name: "Perfume & cologne shelf · 2 tiers", units: "mm", printer: "h2d",
+    brief: "Two staggered tiers, each for three 3.4 oz (100 ml) bottles. 280 × 200 × 105 mm, upper tier elevation 95 mm, shelf 6 mm, walls 5 mm, lips 4 mm, corner radius 8 mm. Concealed ribs, flat base, no supports, single piece, H2D.",
+    params: [
+      { id: "W", label: "Overall width", value: 280, min: 150, max: 325, step: 1, group: "Overall" },
+      { id: "D", label: "Overall depth", value: 200, min: 120, max: 320, step: 1, group: "Overall" },
+      { id: "ys", label: "Lower tier depth (riser position)", value: 100, min: 60, max: 200, step: 1, group: "Tiers" },
+      { id: "ue", label: "Upper tier elevation (underside)", value: 95, min: 30, max: 250, step: 1, group: "Tiers" },
+      { id: "st", label: "Shelf thickness", value: 6, min: 3, max: 15, step: 0.5, group: "Structure" },
+      { id: "wt", label: "Wall thickness", value: 5, min: 2, max: 12, step: 0.5, group: "Structure" },
+      { id: "lh", label: "Retaining lip height", value: 4, min: 0, max: 20, step: 0.5, group: "Tiers" },
+      { id: "cr", label: "Corner radius", value: 8, min: 0, max: 30, step: 0.5, group: "Look" },
+      { id: "y0", label: "Side curve starts at (from front)", value: 40, min: 5, max: 95, step: 1, group: "Look" },
+      { id: "fr", label: "Side panel front tip radius", value: 3, min: 0, max: 5, step: 0.5, group: "Look" },
+      { id: "n_ribs", label: "Concealed ribs", value: 5, min: 1, max: 12, step: 1, group: "Structure" },
+      { id: "g", label: "Underside brace size (45°)", value: 8, min: 0, max: 20, step: 1, group: "Structure" },
+      { id: "ov", label: "Hidden joint overlap (fuses parts that meet)", expr: "0.2" },
+      { id: "H", label: "Overall height", expr: "ue + st + lh" },
+      { id: "top", label: "Upper tier surface", expr: "ue + st" },
+      { id: "low_lip", label: "Lower side lip top", expr: "st + lh" },
+      { id: "span", label: "Gap between ribs", expr: "(W - 2*wt - n_ribs*wt) / (n_ribs + 1)" },
+      { id: "pitch", label: "Rib spacing", expr: "span + wt" },
+      { id: "ya", label: "Rib opening start", expr: "ys + wt + 15" },
+      { id: "yb", label: "Rib opening end", expr: "D - wt - 15" },
+      { id: "z_apex", label: "Rib opening apex", expr: "ue - g - 8" },
+      { id: "z_side", label: "Rib opening side height", expr: "z_apex - (yb - ya) / 2" }
+    ],
+    features: [
+      { id: "lower_tier", label: "Lower tier shelf", op: "add", shape: { type: "box", size: ["W", "ys + wt", "st"], at: [0, 0, 0] } },
+      { id: "upper_block", label: "Upper tier (riser, back wall, shelf, rounded front edge)", op: "add", shape: { type: "box", size: ["W - 2*wt + 2*ov", "D - ys", "top"], at: ["wt - ov", "ys", 0] },
+        minus: [{ type: "extrude", plane: "YZ", at: -1, depth: "W + 2", path: [["M", "ys - 1", "H - cr - ov"], ["L", "ys - ov", "H - cr"], ["A", "ys + cr", "H + ov", "-(cr + ov)"], ["L", "ys + cr", "H + 1"], ["L", "ys - 1", "H + 1"], ["Z"]] }] },
+      { id: "hollow", label: "Hollow underside", op: "cut", shape: { type: "box", size: ["W - 2*wt + 2", "D - ys - 2*wt", "ue + 1"], at: ["wt - 1", "ys + wt", -1] } },
+      { id: "ribs", label: "Concealed ribs with lightening openings", op: "add",
+        shape: { type: "box", size: ["wt", "D - ys - 2*wt + 2*ov", "ue + ov"], at: ["wt + span", "ys + wt - ov", 0] },
+        minus: [{ type: "extrude", plane: "YZ", at: "wt + span - 1", depth: "wt + 2", path: [["M", "ya", 12], ["L", "yb", 12], ["L", "yb", "z_side"], ["L", "(ya + yb)/2", "z_apex"], ["L", "ya", "z_side"], ["Z"]] }],
+        repeat: { count: "n_ribs", step: ["pitch", 0, 0] } },
+      { id: "rib_braces", label: "45° braces beside each rib", op: "add",
+        shape: { type: "extrude", plane: "XZ", at: "ys + wt - ov", depth: "D - ys - 2*wt + 2*ov", path: [["M", "wt + span + ov", "ue + ov"], ["L", "wt + span - g", "ue + ov"], ["L", "wt + span + ov", "ue - g"], ["Z"], ["M", "wt + span + wt - ov", "ue + ov"], ["L", "wt + span + wt - ov", "ue - g"], ["L", "wt + span + wt + g", "ue + ov"], ["Z"]] },
+        repeat: { count: "n_ribs", step: ["pitch", 0, 0] } },
+      { id: "side_braces", label: "45° braces along the side walls", op: "add",
+        shape: { type: "extrude", plane: "XZ", at: "ys + wt - ov", depth: "D - ys - 2*wt + 2*ov", path: [["M", "wt - ov/2", "ue + ov"], ["L", "wt - ov/2", "ue - g"], ["L", "wt + g", "ue + ov"], ["Z"], ["M", "W - wt + ov/2", "ue + ov"], ["L", "W - wt - g", "ue + ov"], ["L", "W - wt + ov/2", "ue - g"], ["Z"]] } },
+      { id: "front_back_braces", label: "45° braces along the riser and back wall", op: "add",
+        shape: { type: "extrude", plane: "YZ", at: "wt - ov/2", depth: "W - 2*wt + ov", path: [["M", "ys + wt - ov", "ue + ov"], ["L", "ys + wt - ov", "ue - g"], ["L", "ys + wt + g", "ue + ov"], ["Z"], ["M", "D - wt + ov", "ue + ov"], ["L", "D - wt - g", "ue + ov"], ["L", "D - wt + ov", "ue - g"], ["Z"]] } },
+      { id: "back_lip", label: "Back retaining lip (upper tier)", op: "add", shape: { type: "box", size: ["W - 2*wt + ov", "wt", "lh + ov"], at: ["wt - ov/2", "D - wt", "top - ov"] } },
+      { id: "side_panels", label: "Curved side panels (side lips)", op: "add",
+        shape: { type: "extrude", plane: "YZ", at: 0, depth: "wt", path: [["M", 0, 0], ["L", "D", 0], ["L", "D", "H"], ["L", "ys + cr", "H"], ["A", "ys", "H - cr", "cr"], ["C", "ys", "H - cr - 0.55*(H - cr - low_lip)", "y0 + 0.55*(ys - y0)", "low_lip", "y0", "low_lip"], ["L", "fr", "low_lip"], ["A", 0, "low_lip - fr", "fr"], ["Z"]] },
+        mirror: { axis: "x", about: "W/2" } },
+      { id: "corners", label: "Rounded plan corners", op: "keep", shape: { type: "roundBox", size: ["W", "D", "H"], r: "cr", at: [0, 0, 0] } }
+    ],
+    requirements: [
+      { id: "w", label: "Overall width 280 mm", check: "size", axis: "x", value: 280, tol: 0.05 },
+      { id: "d", label: "Overall depth 200 mm", check: "size", axis: "y", value: 200, tol: 0.05 },
+      { id: "h", label: "Overall height 105 mm", check: "size", axis: "z", value: 105, tol: 0.05 },
+      { id: "elev", label: "Upper tier elevation 95 mm (underside)", check: "probe", from: [70, 150, -5], dir: "+z", value: 95, tol: 0.05 },
+      { id: "upper_surf", label: "Upper shelf 6 mm thick (surface at 101 mm)", check: "probe", from: [70, 150, 300], dir: "-z", value: 101, tol: 0.05 },
+      { id: "lower_surf", label: "Lower shelf 6 mm thick", check: "probe", from: [140, 50, 300], dir: "-z", value: 6, tol: 0.05 },
+      { id: "lip_back", label: "Back lip 4 mm above the upper tier", check: "probe", from: [140, 197.5, 300], dir: "-z", value: 105, tol: 0.05 },
+      { id: "lip_side_low", label: "Side lips 4 mm above the lower tier", check: "probe", from: [2.5, 25, 300], dir: "-z", value: 10, tol: 0.05 },
+      { id: "lip_side_up", label: "Side lips 4 mm above the upper tier", check: "probe", from: [2.5, 150, 300], dir: "-z", value: 105, tol: 0.05 },
+      { id: "depth_low", label: "Lower tier usable depth ≥ 95 mm", check: "probe", from: [140, 0.5, 30], dir: "+y", measure: "distance", op: ">=", value: 94.5 },
+      { id: "depth_up", label: "Upper tier usable depth ≥ 95 mm", check: "probe", from: [140, 100.01, 103], dir: "+y", measure: "distance", op: ">=", value: 94.9 },
+      { id: "wall", label: "Structural walls 5 mm (side panel)", check: "probe", from: [140, 150, 50], dir: "-x", value: 5, tol: 0.05 },
+      { id: "width_use", label: "Usable width fits 3 bottles up to 80 mm wide (≥ 250 mm, assumption)", check: "probe", from: [5.01, 50, 30], dir: "+x", measure: "distance", op: ">=", value: 250 },
+      { id: "corner", label: "Corner radius 8 mm", check: "probe", from: [0, 0, 3], dir: [1, 1, 0], measure: "distance", value: "8*(sqrt(2)-1)", tol: 0.15 },
+      { id: "nosupport", label: "No supports: overhangs only as short bridges (≤ 30 mm)", check: "overhang", maxBridge: 30 }
+    ]
+  },
+  "rounded-tray": {
+    recipe: 1, name: "Rounded vanity tray", units: "mm", printer: "x1",
+    brief: "Simple rounded tray with a raised rim.",
+    params: [
+      { id: "W", label: "Width", value: 200, min: 40, max: 320, step: 1, group: "Overall" },
+      { id: "D", label: "Depth", value: 120, min: 40, max: 320, step: 1, group: "Overall" },
+      { id: "H", label: "Height", value: 15, min: 4, max: 80, step: 0.5, group: "Overall" },
+      { id: "base", label: "Floor thickness", value: 3, min: 1.2, max: 10, step: 0.2, group: "Structure" },
+      { id: "wall", label: "Rim thickness", value: 4, min: 1.2, max: 15, step: 0.2, group: "Structure" },
+      { id: "r", label: "Corner radius", value: 14, min: 0, max: 60, step: 0.5, group: "Look" }
+    ],
+    features: [
+      { id: "body", label: "Tray body", op: "add", shape: { type: "roundBox", size: ["W", "D", "H"], r: "r", at: [0, 0, 0] } },
+      { id: "pocket", label: "Inner pocket", op: "cut", shape: { type: "roundBox", size: ["W - 2*wall", "D - 2*wall", "H"], r: "max(r - wall, 0.5)", at: ["wall", "wall", "base"] } }
+    ],
+    requirements: [
+      { id: "w", label: "Width 200 mm", check: "size", axis: "x", value: 200, tol: 0.05 },
+      { id: "d", label: "Depth 120 mm", check: "size", axis: "y", value: 120, tol: 0.05 },
+      { id: "h", label: "Height 15 mm", check: "size", axis: "z", value: 15, tol: 0.05 }
+    ]
+  }
+};
+/* Recipe builder UI: build a part from a recipe, re-build it when its dimensions change. */
+function rxToStl(out, R) {
+  const t = out.tris, b = triBBox(t); for (let i = 0; i < t.length; i += 3) { t[i] -= b[0]; t[i + 1] -= b[1]; t[i + 2] -= b[2]; }
+  return { tris: t, nat: { x: b[3] - b[0], y: b[4] - b[1], z: b[5] - b[2] }, name: slug(R.name || "recipe"), offset: [b[0], b[1], b[2]] };
+}
+function rxDefectText(out) { return out.badEdges ? ` ⚠ ${out.badEdges} edges near (${out.badAt.join(", ")}) mm are shared by more or fewer than two faces: two features touch exactly there. Make them overlap by about 0.2 mm.` : ""; }
+function rxClone(R) { return JSON.parse(JSON.stringify(R)); }
+async function startRecipe(R, st) {
+  st = st || $("rcStatus"); const errs = rxValidate(R);
+  if (errs.length) { st.className = "status err"; st.textContent = "This recipe can't be built: " + errs.join(" "); return false; }
+  st.className = "status"; st.textContent = "Building from the recipe…";
+  try {
+    R = rxClone(R); const out = await buildRecipe(R), stl = rxToStl(out, R);
+    if (R.printer && PRINTERS[R.printer]) setProfile(R.printer, true);
+    S.stl = stl; S.draft = false; S.artImg = null; S.design = null; $("ltText").value = ""; S.snap = null; setMode("contain"); $("pRot").value = 0;
+    S.rxOut = out;
+    startModel({ kind: "stl", product: "custom", recipe: R, descName: R.name, request: R.brief || "" }, { x: +stl.nat.x.toFixed(3), y: +stl.nat.y.toFixed(3), z: +stl.nat.z.toFixed(3) }, true, "x");
+    S.surfSel = "auto";
+    st.className = out.badEdges ? "status err" : "status ok"; st.textContent = `Built ${out.features.length} features in ${Math.round(out.ms)} ms: ${stl.nat.x.toFixed(1)} × ${stl.nat.y.toFixed(1)} × ${stl.nat.z.toFixed(1)} mm, ${out.bodies === 1 ? "one solid piece" : out.bodies + " separate pieces"}.` + rxDefectText(out);
+    return true;
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = e.message || "The recipe couldn't be built."; return false; }
+}
+// Re-build after a dimension change. Only features whose numbers changed are rebuilt (the rest come from the cache).
+async function rebuildRecipe(R, st) {
+  st = st || $("rcEdStatus") || $("rcStatus");
+  const out = await buildRecipe(R), stl = rxToStl(out, R);
+  S.stl = stl; S.rxOut = out; S.spec = { ...S.spec, recipe: R };
+  S.dims = { x: +stl.nat.x.toFixed(3), y: +stl.nat.y.toFixed(3), z: +stl.nat.z.toFixed(3) }; S.dims0 = { ...S.dims };
+  S.snap = null; writeDims(); await rebuild(); histPush();
+  const n = out.features.filter(f => !f.cached).length;
+  if (st) { st.className = "status ok"; st.textContent = `Rebuilt ${n} of ${out.features.length} features in ${Math.round(out.ms)} ms (the others were unchanged). Now ${S.dims.x.toFixed(1)} × ${S.dims.y.toFixed(1)} × ${S.dims.z.toFixed(1)} mm.`; }
+  return out;
+}
+$("rcTpl").innerHTML = Object.entries(RECIPES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join("");
+$("rcBuild").onclick = () => startRecipe(RECIPES[$("rcTpl").value]);
+$("rcImport").onclick = () => $("rcFile").click();
+$("rcFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { await startRecipe(JSON.parse(await f.text())); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That file isn't a valid recipe (JSON): " + err.message; } };
+$("rcPasteGo").onclick = async () => { try { await startRecipe(JSON.parse($("rcPaste").value)); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That text isn't valid recipe JSON: " + err.message; } };
+async function exportRecipe() { const R = S.spec && S.spec.recipe; if (!R) return; await saveFile(`${slug(R.name || "recipe")}_recipe_${stampNow()}.json`, new TextEncoder().encode(JSON.stringify(R, null, 2))); }
+
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
 setAI(S.aiOn); calLoad(); calRender();
