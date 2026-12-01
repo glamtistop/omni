@@ -289,6 +289,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 <!-- ============ 1 MODEL ============ -->
 <section id="scr-model" class="model-step">
   <h1 class="hero">What will you create in 3D?</h1>
+  <div class="row" style="justify-content:center;gap:10px;align-items:end"><label class="f" for="profileSel" style="max-width:340px">My printer · build volume is enforced<select id="profileSel"></select></label><span class="note" id="profileNote"></span></div>
   <label class="check proto" for="protoMode"><input type="checkbox" id="protoMode"> <span><b>Prototype first.</b> Build a fast low-res concept to look at, then tap <b>Build final</b> for the print-ready file. Downloads stay locked while it's a draft.</span></label>
   <div class="maker">
     <div class="describe">
@@ -507,7 +508,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
             <option value="a1">A1 · 256 × 256 × 256 mm</option>
             <option value="p1">P1S / P1P · 256 × 256 × 256 mm</option>
             <option value="x1" selected>X1C / X1E · 256 × 256 × 256 mm</option>
-            <option value="h2d">H2D · 350 × 320 × 325 mm</option>
+            <option value="h2d">H2D single nozzle · 325 × 320 × 325 mm</option>
+            <option value="h2d2">H2D both nozzles · 300 × 320 × 325 mm</option>
           </select>
         </label>
         <div class="row">
@@ -1016,7 +1018,9 @@ class UserError extends Error {}
 const IN = 25.4;
 const FONTS = [["Pacifico",400],["Montserrat",800],["Bebas Neue",400],["Lobster",400],["Permanent Marker",400],["Fredoka",600],["Righteous",400],["Bangers",400],["Great Vibes",400],["Dancing Script",700],["Black Ops One",400],["Anton",400],["Playfair Display",900],["Baloo 2",800]];
 const FILAMENTS = [["White","#f4f4f0"],["Black","#1d1d1f"],["Gray","#8a8d91"],["Red","#c8102e"],["Orange","#f07c1b"],["Yellow","#f5c400"],["Green","#2e8b3d"],["Blue","#1f5fbf"],["Purple","#6b3fa0"],["Pink","#f39bc1"]];
-const PRINTERS = { a1mini: [180,180,180,"A1 mini"], a1: [256,256,256,"A1"], p1: [256,256,256,"P1S / P1P"], x1: [256,256,256,"X1C / X1E"], h2d: [350,320,325,"H2D"] };
+// Build volumes the app enforces (W × D × H mm). H2D: single-nozzle area 325 × 320 × 325; both nozzles 300 × 320 × 325.
+const PRINTERS = { a1mini: [180,180,180,"A1 mini"], a1: [256,256,256,"A1"], p1: [256,256,256,"P1S / P1P"], x1: [256,256,256,"X1C / X1E"], h2d: [325,320,325,"H2D (single nozzle)"], h2d2: [300,320,325,"H2D (both nozzles)"] };
+const PROFILES = [["h2d", "H2D · single nozzle"], ["h2d2", "H2D · both nozzles"], ["x1", "X1C"], ["p1", "P1S"]];
 const OMNI_BED = { std: [330,122], large: [330,420] };
 const PRODUCTS = {
   keychain:  { label: "Keychain",  kind: "cutout", x: 55, y: 35, z: 4.2, ring: "top", margin: 0, driver: "x" },
@@ -4019,7 +4023,8 @@ function exportChecks() {
   const tol = 0.02, dimOk = Math.abs(v.model.x - d.x) <= tol && Math.abs(v.model.y - d.y) <= tol && Math.abs(v.model.z - d.z) <= tol;
   rows.push([dimOk ? "pass" : "fail", `Model ${v.model.x.toFixed(3)} × ${v.model.y.toFixed(3)} × ${v.model.z.toFixed(3)} mm vs requested ${d.x.toFixed(3)} × ${d.y.toFixed(3)} × ${d.z.toFixed(3)} mm (tolerance ±${tol} mm). STL units: millimetres.`]);
   if (S.rot.x || S.rot.y || S.rot.z) { const wb = worldBBox(); rows.push(["info", `Rotated on the plate: footprint ${(wb[3] - wb[0]).toFixed(2)} × ${(wb[4] - wb[1]).toFixed(2)} × ${(wb[5] - wb[2]).toFixed(2)} mm.`]); }
-  const meshOk = v.ok;
+  const meshOk = v.ok, pf = printerFit();
+  rows.push([pf.ok ? "pass" : "fail", `Printer: ${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm part vs the ${pf.P[3]} build volume ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm.` + (pf.ok ? "" : pf.rotOk ? " Rotate it 90° on the plate (Rotate Z) and it fits." : " Too big for this printer: make it smaller or pick a bigger printer profile.")]);
   rows.push([meshOk ? "pass" : "fail", `Mesh: ${v.triangles.toLocaleString()} triangles · ${v.open} open edges · ${v.nonman} non-manifold edges · ${v.flip} inconsistently oriented edges · ${v.shells} shell${v.shells === 1 ? "" : "s"}.` + (v.degenerate ? ` Removed ${v.degenerate} zero-area triangle${v.degenerate === 1 ? "" : "s"} (safe repair).` : "") + (v.inverted ? ` Flipped ${v.inverted} inside-out shell${v.inverted === 1 ? "" : "s"} (safe repair).` : "") + (v.cavities ? ` ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"} inside (kept as an empty space).` : "")]);
   if (S.base.pocket) rows.push(["info", `Hidden NFC pocket: pause at ${S.base.pocket.pauseZ.toFixed(2)} mm (layer ${S.base.pocket.pauseLayer} at ${S.base.pocket.layer} mm layers) to insert the chip.`]);
   const detailShells = S.feat && S.feat.length ? " Raised details are separate closed shells that overlap the base by 0.05–0.2 mm on purpose; Bambu Studio merges overlapping shells when slicing (pending physical verification)." : "";
@@ -4032,7 +4037,7 @@ function exportChecks() {
   const { w: sw, h: shh } = svgDims(G); rows.push(["pass", `SVG width="${sw}mm" height="${shh}mm" viewBox="0 0 ${sw} ${shh}" (1 unit = 1 mm).`]);
   rows.push(["info", G.cal.on ? `Calibration "${G.cal.name}" applied to UV artwork only: ${shiftTxt(G.cal)}, scale ${(G.cal.sx * 100).toFixed(3)}% × ${(G.cal.sy * 100).toFixed(3)}%. The STL is never scaled by calibration. File names get _cal-${slug(G.cal.name)} so you don't apply it twice.` : "No UV calibration applied. Registration offset 0 mm."]);
   rows.push(["pending", "Import into Bambu Studio and xTool Studio: pending physical verification. Check the imported size in xTool Studio; its import settings can change size, and white ink and varnish must be set up there."]);
-  const ok = dimOk && meshOk && pxOk && (v.selfX === null || v.selfX === 0);
+  const ok = dimOk && meshOk && pxOk && pf.ok && (v.selfX === null || v.selfX === 0);
   return { rows, ok, G, v };
 }
 function renderAccuracy() {
@@ -5501,6 +5506,23 @@ async function downloadReport() {
   st.className = res === "saved" ? "status ok" : "status"; st.textContent = res === "saved" ? "Compliance report saved." : "Download cancelled.";
 }
 $("rpDl").onclick = downloadReport;
+
+/* Printer profile (H2D / X1C / P1S): one choice drives the plate, the Bambu Studio settings and every build-volume check. */
+function setProfile(k, quiet) {
+  if (!PRINTERS[k]) k = "x1"; $("profileSel").value = k; $("printer").value = k;
+  if ($("smPrinter")) { $("smPrinter").value = k.startsWith("h2d") ? "h2d" : "x1"; $("smPrinter").dispatchEvent(new Event("input")); }
+  const P = PRINTERS[k]; $("profileNote").textContent = `Parts must fit ${P[0]} × ${P[1]} × ${P[2]} mm.`;
+  try { localStorage.setItem("omni-printer", k); } catch (e) {}
+  if (!quiet) $("printer").dispatchEvent(new Event("input"));
+}
+function printerFit() { // does the model fit the selected printer in its current orientation (any position)?
+  const P = PRINTERS[$("printer").value], wb = worldBBox(), sz = [wb[3] - wb[0], wb[4] - wb[1], wb[5] - wb[2]];
+  return { P, sz, ok: sz[0] <= P[0] + 0.01 && sz[1] <= P[1] + 0.01 && sz[2] <= P[2] + 0.01, rotOk: sz[0] <= P[1] + 0.01 && sz[1] <= P[0] + 0.01 && sz[2] <= P[2] + 0.01 };
+}
+$("profileSel").innerHTML = PROFILES.map(([k, l]) => `<option value="${k}">${l} · ${PRINTERS[k][0]} × ${PRINTERS[k][1]} × ${PRINTERS[k][2]} mm</option>`).join("");
+$("profileSel").addEventListener("input", () => setProfile($("profileSel").value));
+$("printer").addEventListener("input", () => { if ($("profileSel").value !== $("printer").value && [...$("profileSel").options].some(o => o.value === $("printer").value)) $("profileSel").value = $("printer").value; });
+setProfile((() => { try { return localStorage.getItem("omni-printer") || "x1"; } catch (e) { return "x1"; } })(), true);
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
 setAI(S.aiOn); calLoad(); calRender();
