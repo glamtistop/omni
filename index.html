@@ -289,6 +289,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 <!-- ============ 1 MODEL ============ -->
 <section id="scr-model" class="model-step">
   <h1 class="hero">What will you create in 3D?</h1>
+  <div class="row" style="justify-content:center;gap:10px;align-items:end"><label class="f" for="profileSel" style="max-width:340px">My printer · build volume is enforced<select id="profileSel"></select></label><span class="note" id="profileNote"></span></div>
   <label class="check proto" for="protoMode"><input type="checkbox" id="protoMode"> <span><b>Prototype first.</b> Build a fast low-res concept to look at, then tap <b>Build final</b> for the print-ready file. Downloads stay locked while it's a draft.</span></label>
   <div class="maker">
     <div class="describe">
@@ -351,12 +352,24 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     </div>
     <input type="file" id="stlFile" accept=".stl,model/stl" class="hidden">
   </div>
+  <section class="mvcard" id="recipeCard">
+    <h2 class="sec">Precision builder · built from a recipe · no credits</h2>
+    <p class="note">For furniture, stands, shelves, trays and other real 3D parts. A recipe is a written list of exact dimensions and named features (add, cut, keep), built as a watertight solid in millimetres. Change a dimension later and only the affected features rebuild.</p>
+    <div class="row"><label class="f" for="rcTpl">Recipe<select id="rcTpl"></select></label></div>
+    <div class="btns"><button class="btn primary" id="rcBuild">Build from recipe</button><button class="btn" id="rcImport">Import recipe .json</button></div>
+    <input type="file" id="rcFile" accept=".json,application/json" class="hidden">
+    <details class="help"><summary>Paste a recipe</summary><textarea id="rcPaste" rows="6" placeholder='{"recipe":1,"name":"…","params":[…],"features":[…]}' style="width:100%"></textarea><div class="btns"><button class="btn small" id="rcPasteGo">Build pasted recipe</button></div></details>
+    <p class="status" id="rcStatus"></p>
+  </section>
   <section class="aicard ai">
     <h2 class="sec" style="margin:0">AI assist <span class="credit">Uses Claude credits</span></h2>
     <p class="note">Optional. Describe an idea and Claude draws 3 design options, using any uploaded images as references. Each Generate uses about 3 Claude requests.</p>
     <label class="hidden" for="prompt">Describe your idea</label>
     <textarea id="prompt" rows="3" placeholder="Describe your idea">Backpack-shaped bag tag for Liam: a blue kid's backpack with a green dinosaur on the front pocket and his name on the front, 3 inches tall</textarea>
-    <div class="btns"><button class="btn" id="genBtn">Generate 3 designs · uses credits</button></div>
+    <div class="row"><label class="f" for="aiMode">Design mode<select id="aiMode"><option value="strict">Strict · no creative deviations</option><option value="creative">Creative · explore looks where the brief is silent</option><option value="reference">Reference accuracy · follow my images</option></select></label></div>
+    <p class="note" id="aiModeNote"></p>
+    <div class="btns"><button class="btn primary" id="aiRecipeBtn">Write a precision recipe · 3D part · uses credits</button><button class="btn" id="genBtn">Generate 3 flat designs · uses credits</button></div>
+    <p class="status" id="aiRecipeStatus"></p>
     <div class="gallery" id="gallery"></div>
   </section>
 </section>
@@ -452,6 +465,15 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 
     <!-- MEASURE -->
     <div id="p-measure" class="panel">
+      <section class="card c hidden" id="rcEdCard">
+        <h3>Live dimensions · from the recipe</h3>
+        <p class="note">Type a size and only the features that use it rebuild, in milliseconds. Pick one feature to change only that feature: every other feature is checked to stay exactly the same. Locked dimensions can't change, by you or by AI. Approving a design locks them all.</p>
+        <div class="row"><label class="f" for="rcEdScope">Modify only<select id="rcEdScope"></select></label></div>
+        <div id="rcEdParams"></div>
+        <div class="btns"><button class="btn small" id="rcEdLockAll">Lock all dimensions</button><button class="btn small" id="rcEdExport">Export recipe .json</button></div>
+        <div class="ai"><label class="f" for="rcAiText">Ask AI to change it (respects Modify only and locks) · uses credits<textarea id="rcAiText" rows="2" placeholder="e.g. make the back lip 8 mm tall"></textarea></label><div class="btns"><button class="btn small" id="rcAiBtn">Change with AI</button></div></div>
+        <p class="status" id="rcEdStatus"></p>
+      </section>
       <section class="card c">
         <h3>Exact dimensions <span class="sp"></span><span class="note" id="dimUnitNote">mm</span></h3>
         <div class="dimrow">
@@ -507,7 +529,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
             <option value="a1">A1 · 256 × 256 × 256 mm</option>
             <option value="p1">P1S / P1P · 256 × 256 × 256 mm</option>
             <option value="x1" selected>X1C / X1E · 256 × 256 × 256 mm</option>
-            <option value="h2d">H2D · 350 × 320 × 325 mm</option>
+            <option value="h2d">H2D single nozzle · 325 × 320 × 325 mm</option>
+            <option value="h2d2">H2D both nozzles · 300 × 320 × 325 mm</option>
           </select>
         </label>
         <div class="row">
@@ -732,6 +755,13 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <p class="note">The 3D view shows the artwork on the selected surface over your filament color. Switch to Print image to see exactly what the Omni prints, with the part edge dashed.</p>
         <p class="status" id="pvStatus"></p>
         <ul class="checks" id="checksP"></ul>
+      </section>
+      <section class="card c" id="scoreCard">
+        <h3>Design compliance score</h3>
+        <p class="note">Measured on the actual mesh, not judged by AI: every requirement from the brief (sizes, heights, clearances, bridges) plus watertight, one piece, printer fit, wall thickness and supports.</p>
+        <div class="btns"><button class="btn small" id="csRun">Measure again</button></div>
+        <p class="status" id="csHead"></p>
+        <ul class="checks" id="csList"></ul>
       </section>
       <section class="card c" id="reviewCard">
         <h3>Design review · approve before export</h3>
@@ -1016,7 +1046,9 @@ class UserError extends Error {}
 const IN = 25.4;
 const FONTS = [["Pacifico",400],["Montserrat",800],["Bebas Neue",400],["Lobster",400],["Permanent Marker",400],["Fredoka",600],["Righteous",400],["Bangers",400],["Great Vibes",400],["Dancing Script",700],["Black Ops One",400],["Anton",400],["Playfair Display",900],["Baloo 2",800]];
 const FILAMENTS = [["White","#f4f4f0"],["Black","#1d1d1f"],["Gray","#8a8d91"],["Red","#c8102e"],["Orange","#f07c1b"],["Yellow","#f5c400"],["Green","#2e8b3d"],["Blue","#1f5fbf"],["Purple","#6b3fa0"],["Pink","#f39bc1"]];
-const PRINTERS = { a1mini: [180,180,180,"A1 mini"], a1: [256,256,256,"A1"], p1: [256,256,256,"P1S / P1P"], x1: [256,256,256,"X1C / X1E"], h2d: [350,320,325,"H2D"] };
+// Build volumes the app enforces (W × D × H mm). H2D: single-nozzle area 325 × 320 × 325; both nozzles 300 × 320 × 325.
+const PRINTERS = { a1mini: [180,180,180,"A1 mini"], a1: [256,256,256,"A1"], p1: [256,256,256,"P1S / P1P"], x1: [256,256,256,"X1C / X1E"], h2d: [325,320,325,"H2D (single nozzle)"], h2d2: [300,320,325,"H2D (both nozzles)"] };
+const PROFILES = [["h2d", "H2D · single nozzle"], ["h2d2", "H2D · both nozzles"], ["x1", "X1C"], ["p1", "P1S"]];
 const OMNI_BED = { std: [330,122], large: [330,420] };
 const PRODUCTS = {
   keychain:  { label: "Keychain",  kind: "cutout", x: 55, y: 35, z: 4.2, ring: "top", margin: 0, driver: "x" },
@@ -2054,7 +2086,9 @@ function renderChecks() {
   const html = S.checks.map(c => `<li class="${c[0] === "ok" ? "" : c[0]}">${c[1]}</li>`).join("");
   for (const id of ["checksM", "checksP", "checksE"]) $(id).innerHTML = html;
   if (typeof renderApproval === "function") renderApproval();
+  if (typeof renderScore === "function" && S.step === "preview") { try { renderScore(); } catch (e) { console.error(e); } }
   if (typeof renderVersions === "function" && typeof VS !== "undefined") renderVersions();
+  if (typeof renderRecipeEditor === "function" && typeof ED !== "undefined" && !(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.p)) renderRecipeEditor();
 }
 
 /* =========================================================
@@ -4019,7 +4053,8 @@ function exportChecks() {
   const tol = 0.02, dimOk = Math.abs(v.model.x - d.x) <= tol && Math.abs(v.model.y - d.y) <= tol && Math.abs(v.model.z - d.z) <= tol;
   rows.push([dimOk ? "pass" : "fail", `Model ${v.model.x.toFixed(3)} × ${v.model.y.toFixed(3)} × ${v.model.z.toFixed(3)} mm vs requested ${d.x.toFixed(3)} × ${d.y.toFixed(3)} × ${d.z.toFixed(3)} mm (tolerance ±${tol} mm). STL units: millimetres.`]);
   if (S.rot.x || S.rot.y || S.rot.z) { const wb = worldBBox(); rows.push(["info", `Rotated on the plate: footprint ${(wb[3] - wb[0]).toFixed(2)} × ${(wb[4] - wb[1]).toFixed(2)} × ${(wb[5] - wb[2]).toFixed(2)} mm.`]); }
-  const meshOk = v.ok;
+  const meshOk = v.ok, pf = printerFit();
+  rows.push([pf.ok ? "pass" : "fail", `Printer: ${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm part vs the ${pf.P[3]} build volume ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm.` + (pf.ok ? "" : pf.rotOk ? " Rotate it 90° on the plate (Rotate Z) and it fits." : " Too big for this printer: make it smaller or pick a bigger printer profile.")]);
   rows.push([meshOk ? "pass" : "fail", `Mesh: ${v.triangles.toLocaleString()} triangles · ${v.open} open edges · ${v.nonman} non-manifold edges · ${v.flip} inconsistently oriented edges · ${v.shells} shell${v.shells === 1 ? "" : "s"}.` + (v.degenerate ? ` Removed ${v.degenerate} zero-area triangle${v.degenerate === 1 ? "" : "s"} (safe repair).` : "") + (v.inverted ? ` Flipped ${v.inverted} inside-out shell${v.inverted === 1 ? "" : "s"} (safe repair).` : "") + (v.cavities ? ` ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"} inside (kept as an empty space).` : "")]);
   if (S.base.pocket) rows.push(["info", `Hidden NFC pocket: pause at ${S.base.pocket.pauseZ.toFixed(2)} mm (layer ${S.base.pocket.pauseLayer} at ${S.base.pocket.layer} mm layers) to insert the chip.`]);
   const detailShells = S.feat && S.feat.length ? " Raised details are separate closed shells that overlap the base by 0.05–0.2 mm on purpose; Bambu Studio merges overlapping shells when slicing (pending physical verification)." : "";
@@ -4032,7 +4067,7 @@ function exportChecks() {
   const { w: sw, h: shh } = svgDims(G); rows.push(["pass", `SVG width="${sw}mm" height="${shh}mm" viewBox="0 0 ${sw} ${shh}" (1 unit = 1 mm).`]);
   rows.push(["info", G.cal.on ? `Calibration "${G.cal.name}" applied to UV artwork only: ${shiftTxt(G.cal)}, scale ${(G.cal.sx * 100).toFixed(3)}% × ${(G.cal.sy * 100).toFixed(3)}%. The STL is never scaled by calibration. File names get _cal-${slug(G.cal.name)} so you don't apply it twice.` : "No UV calibration applied. Registration offset 0 mm."]);
   rows.push(["pending", "Import into Bambu Studio and xTool Studio: pending physical verification. Check the imported size in xTool Studio; its import settings can change size, and white ink and varnish must be set up there."]);
-  const ok = dimOk && meshOk && pxOk && (v.selfX === null || v.selfX === 0);
+  const ok = dimOk && meshOk && pxOk && pf.ok && (v.selfX === null || v.selfX === 0);
   return { rows, ok, G, v };
 }
 function renderAccuracy() {
@@ -4181,6 +4216,8 @@ Reply with only one JSON object with these keys:
 "inkBackground": false unless the customer asks for a background color (true is fine for textOutline, where the background fills the rim).
 "summary": one short sentence describing this version.
 
+${modeText()}
+
 ${DESIGN_RULES}`;
 }
 function checkPrompt(req, d) {
@@ -4209,6 +4246,8 @@ The customer wants this change:
 
 Reply with only the complete updated design JSON with the same keys and the same rules (SVG with viewBox, flat fills, no <text>, no <image>, textBox in viewBox units). Keep everything they didn't ask to change: same size, same shape, same features, same text. Change only what this request names. Add "changed": a list of short strings saying exactly what you changed.
 
+${modeText()}
+
 ${DESIGN_RULES}`;
 }
 function surfacePrompt(desc, sf) {
@@ -4224,6 +4263,8 @@ Reply with only one JSON object:
 "font": one of ${JSON.stringify(FONTS.map(f => f[0]))}.
 "textColor", "outlineColor": hex; "outlineMm": 0 to 1.
 "summary": one short sentence.
+
+${modeText()}
 
 ${DESIGN_RULES}`;
 }
@@ -4823,7 +4864,7 @@ const done = new Set();
 function markDone(s) { done.add(s); }
 function go(step) {
   if (step !== "model" && step !== "saved" && !S.spec) step = "model";
-  S.step = step; const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
+  S.step = step; if (step === "preview") setTimeout(() => { try { if (S.base) renderScore(); } catch (e) { console.error(e); } }, 60); const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
   $("scr-model").classList.toggle("hidden", step !== "model");
   $("scr-saved").classList.toggle("hidden", step !== "saved");
   $("scr-work").classList.toggle("hidden", step === "model" || step === "saved");
@@ -4965,6 +5006,7 @@ async function importStlObject(st, draft) {
 // dimensions
 function setDim(k, v) {
   if (!(v > 0) || !S.spec) return;
+  if (S.spec.recipe) { writeDims(); showMsg("This part is built from a recipe, so it is never stretched. Change sizes in Live dimensions."); setTimeout(() => showMsg(""), 4000); return; }
   if (S.spec.nfc && S.spec.nfc.on && S.spec.nfc.autoSize !== false) { S.spec.nfc.autoSize = false; $("nfcAuto").checked = false; } // your size wins; the app only recommends
   if (boxOn()) { S.box[k] = +(+v).toFixed(3); saveBox(); if (S.spec.kind === "shape") { S.dims[k] = S.box[k]; } else if (k === "z") S.dims.z = S.box.z; pinUi(); writeDims(); scheduleGeo(); return; }
   if (S.lock && k !== "z" && S.spec.kind === "shape" && (S.spec.ring !== "none" || standStem(S.spec))) return setDimKeepTab(k, v);
@@ -5347,6 +5389,7 @@ async function buildReviewSheet() {
   for (const [k, v] of feats) { ctx.font = "600 25px system-ui, sans-serif"; y = rvWrap(ctx, k, m + 20, y, iw - 40, 32); ctx.font = "400 25px system-ui, sans-serif"; y = rvWrap(ctx, v, m + 40, y, iw - 60, 32) + 6; }
   y = iy + 70; const x2 = m + iw + 44; ctx.font = "400 25px system-ui, sans-serif";
   for (const t of ori.text) y = rvWrap(ctx, "• " + t, x2, y, iw - 60, 32) + 6;
+  { const c = complianceScore(); if (c) { y += 6; ctx.font = "600 25px system-ui, sans-serif"; ctx.fillStyle = c.score === 100 ? "#1e7a46" : "#c0392b"; y = rvWrap(ctx, `Design compliance score: ${c.score}% (${c.passed}/${c.total} measured checks)`, x2, y, iw - 60, 32) + 2; ctx.fillStyle = "#1b2427"; } }
   const ex = exportChecks(); y += 10; ctx.font = "600 25px system-ui, sans-serif"; ctx.fillStyle = ex.ok ? "#1e7a46" : "#c0392b"; y = rvWrap(ctx, ex.ok ? "Export checks: PASS" : "Export checks: FAIL", x2, y, iw - 60, 32) + 4;
   ctx.font = "400 23px system-ui, sans-serif"; ctx.fillStyle = "#1b2427";
   for (const r of ex.rows.filter(r => r[0] === "pass" || r[0] === "fail").slice(0, 6)) y = rvWrap(ctx, (r[0] === "pass" ? "✓ " : "✗ ") + r[1], x2, y, iw - 60, 30) + 4;
@@ -5391,7 +5434,7 @@ function approveDesign() {
   const st = $("rvStatus"), cur = rvState(); if (!cur) return;
   if (!RV.sheet || RV.sheet.key !== cur.key) { st.className = "status err"; st.textContent = "The design changed after this sheet was drawn. Make a new review sheet first."; return; }
   S.approval = { key: cur.key, feats: cur.feats, at: new Date() };
-  const v = saveVersion("approved"); st.className = "status ok"; st.textContent = "Approved" + (v ? ` and saved as v${v.id}` : "") + ". Downloads now carry this exact geometry."; renderApproval();
+  if (S.spec && S.spec.recipe) rxLockAll(true, "Approved: all dimensions are locked. Unlock to change them; that needs a new approval."); const v = saveVersion("approved"); st.className = "status ok"; st.textContent = "Approved" + (v ? ` and saved as v${v.id}` : "") + ". Downloads now carry this exact geometry."; renderApproval();
 }
 $("rvMake").onclick = makeReviewSheet; $("rvDl").onclick = downloadReviewSheet; $("rvApprove").onclick = approveDesign;
 
@@ -5483,6 +5526,7 @@ function complianceReport() {
   if (!un.length) li("None found."); else for (const x of un) li(x);
 
   h("6. Geometry validation");
+  { const c = complianceScore(); if (c) { li(`Design compliance score: ${c.score}% (${c.passed} of ${c.total} measured checks pass; measured on the mesh, not judged by AI)`); for (const i of c.items) li(`${i.pass ? "PASS" : "FAIL"}: ${i.label} (${i.measured})`); } }
   for (const r of ex.rows) li(`${r[0].toUpperCase()}: ${r[1]}`);
   for (const c of chk) li(`${c[0] === "bad" ? "FAIL" : c[0] === "warn" ? "WARN" : c[0] === "ok" ? "PASS" : "INFO"}: ${c[1]}`);
   if (mc) { li(`${mc.topo.watertight ? "PASS" : "FAIL"}: watertight / manifold (${mc.topo.open} open, ${mc.topo.nonman} non-manifold edges)`); li(`${mc.wall.thinShare > 0.001 ? "WARN" : "PASS"}: wall thickness, thinnest ${mc.wall.min.toFixed(2)} mm, typical ${mc.wall.median.toFixed(2)} mm, minimum wanted ${mc.minWall.toFixed(2)} mm (${mc.wall.n} samples)`); }
@@ -5501,6 +5545,561 @@ async function downloadReport() {
   st.className = res === "saved" ? "status ok" : "status"; st.textContent = res === "saved" ? "Compliance report saved." : "Download cancelled.";
 }
 $("rpDl").onclick = downloadReport;
+
+/* Printer profile (H2D / X1C / P1S): one choice drives the plate, the Bambu Studio settings and every build-volume check. */
+function setProfile(k, quiet) {
+  if (!PRINTERS[k]) k = "x1"; $("profileSel").value = k; $("printer").value = k;
+  if ($("smPrinter")) { $("smPrinter").value = k.startsWith("h2d") ? "h2d" : "x1"; $("smPrinter").dispatchEvent(new Event("input")); }
+  const P = PRINTERS[k]; $("profileNote").textContent = `Parts must fit ${P[0]} × ${P[1]} × ${P[2]} mm.`;
+  try { localStorage.setItem("omni-printer", k); } catch (e) {}
+  if (!quiet) $("printer").dispatchEvent(new Event("input"));
+}
+function printerFit() { // does the model fit the selected printer in its current orientation (any position)?
+  const P = PRINTERS[$("printer").value], wb = worldBBox(), sz = [wb[3] - wb[0], wb[4] - wb[1], wb[5] - wb[2]];
+  return { P, sz, ok: sz[0] <= P[0] + 0.01 && sz[1] <= P[1] + 0.01 && sz[2] <= P[2] + 0.01, rotOk: sz[0] <= P[1] + 0.01 && sz[1] <= P[0] + 0.01 && sz[2] <= P[2] + 0.01 };
+}
+$("profileSel").innerHTML = PROFILES.map(([k, l]) => `<option value="${k}">${l} · ${PRINTERS[k][0]} × ${PRINTERS[k][1]} × ${PRINTERS[k][2]} mm</option>`).join("");
+$("profileSel").addEventListener("input", () => setProfile($("profileSel").value));
+$("printer").addEventListener("input", () => { if ($("profileSel").value !== $("printer").value && [...$("profileSel").options].some(o => o.value === $("printer").value)) $("profileSel").value = $("printer").value; });
+setProfile((() => { try { return localStorage.getItem("omni-printer") || "x1"; } catch (e) { return "x1"; } })(), true);
+/* =========================================================
+   Recipe engine: the model is built from written instructions (a recipe), not guessed from a picture.
+   A recipe = named dimension parameters + an ordered list of named features (add / cut / keep) + measurable
+   requirements. manifold-3d builds every feature as a guaranteed-manifold solid in millimetres. Features are
+   cached by their resolved numbers, so changing one dimension rebuilds only the features that use it.
+   ========================================================= */
+const MANIFOLD_URL = "https://cdn.jsdelivr.net/npm/manifold-3d@3.5.5/manifold.js";
+const RX = { wasm: null, loading: null, cache: new Map() };
+async function manifoldLib() {
+  if (RX.wasm) return RX.wasm;
+  if (!RX.loading) RX.loading = (async () => { const mod = await import(MANIFOLD_URL); const w = await mod.default(); w.setup(); RX.wasm = w; return w; })().catch(e => { RX.loading = null; throw new UserError("The precision geometry engine couldn't load. Connect to the internet once so it can be saved for offline use."); });
+  return RX.loading;
+}
+// ---- safe formula evaluator: numbers, parameter names, + - * / ^ %, ( ), min max abs sqrt round floor ceil sin cos tan atan2 hypot, PI
+const RFN = { min: Math.min, max: Math.max, abs: Math.abs, sqrt: Math.sqrt, round: Math.round, floor: Math.floor, ceil: Math.ceil, sin: x => Math.sin(x * Math.PI / 180), cos: x => Math.cos(x * Math.PI / 180), tan: x => Math.tan(x * Math.PI / 180), atan2: (y, x) => Math.atan2(y, x) * 180 / Math.PI, hypot: Math.hypot };
+function rxEval(expr, vars) {
+  if (typeof expr === "number") return expr;
+  if (typeof expr !== "string") throw new Error("Bad value: " + JSON.stringify(expr));
+  const tk = expr.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/^%(),]/g) || [], src = expr.replace(/\s+/g, "");
+  if (tk.join("") !== src) throw new Error(`"${expr}" has characters a formula can't use.`);
+  let i = 0; const peek = () => tk[i], next = () => tk[i++];
+  const prim = () => {
+    const t = next(); if (t === undefined) throw new Error(`"${expr}" ends too early.`);
+    if (t === "(") { const v = add(); if (next() !== ")") throw new Error(`Missing ) in "${expr}".`); return v; }
+    if (t === "-") return -pow(); if (t === "+") return pow();
+    if (/^[\d.]/.test(t)) return parseFloat(t);
+    if (t === "PI") return Math.PI;
+    if (RFN[t] && peek() === "(") { next(); const a = []; if (peek() !== ")") { a.push(add()); while (peek() === ",") { next(); a.push(add()); } } if (next() !== ")") throw new Error(`Missing ) in "${expr}".`); return RFN[t](...a); }
+    if (Object.prototype.hasOwnProperty.call(vars, t)) return vars[t];
+    throw new Error(`Unknown name "${t}" in "${expr}".`);
+  };
+  const pow = () => { let v = prim(); if (peek() === "^") { next(); v = Math.pow(v, pow()); } return v; };
+  const mul = () => { let v = pow(); while (["*", "/", "%"].includes(peek())) { const o = next(), r = pow(); v = o === "*" ? v * r : o === "/" ? v / r : v % r; } return v; };
+  const add = () => { let v = mul(); while (["+", "-"].includes(peek())) { const o = next(), r = mul(); v = o === "+" ? v + r : v - r; } return v; };
+  const v = add(); if (i !== tk.length) throw new Error(`Unexpected "${tk[i]}" in "${expr}".`);
+  if (!Number.isFinite(v)) throw new Error(`"${expr}" doesn't give a number.`); return v;
+}
+function rxNames(expr) { return typeof expr === "string" ? (expr.match(/[A-Za-z_]\w*/g) || []).filter(n => !RFN[n] && n !== "PI") : []; }
+// parameter values: editable values + derived formulas, resolved in dependency order
+function rxVars(R) {
+  const vars = {}, left = R.params.slice();
+  for (let pass = 0; left.length && pass < 50; pass++) for (let k = left.length - 1; k >= 0; k--) {
+    const p = left[k], src = p.expr != null ? p.expr : p.value;
+    if (rxNames(src).every(n => n in vars)) { vars[p.id] = rxEval(src, vars); left.splice(k, 1); }
+  }
+  if (left.length) throw new Error("These parameters refer to something that doesn't exist or to each other: " + left.map(p => p.id).join(", "));
+  return vars;
+}
+// ---- 2D paths. Commands (u, v in the sketch plane, mm): ["M",u,v] ["L",u,v] ["H",u] ["V",v]
+// ["A",u,v,r] arc to (u,v), r > 0 turns left (counter-clockwise), r < 0 turns right; ["Q",cu,cv,u,v]; ["C",c1u,c1v,c2u,c2v,u,v]; ["Z"]
+function rxPath(path, vars) {
+  const loops = []; let cur = null, x = 0, y = 0;
+  const ev = v => rxEval(v, vars), push = (a, b) => { cur.push([a, b]); x = a; y = b; };
+  for (const c of path) {
+    const op = String(c[0]).toUpperCase(), a = c.slice(1).map(ev);
+    if (op === "M") { cur = []; loops.push(cur); push(a[0], a[1]); continue; }
+    if (!cur) throw new Error("A path must start with M.");
+    if (op === "L") push(a[0], a[1]); else if (op === "H") push(a[0], y); else if (op === "V") push(x, a[0]);
+    else if (op === "A") {
+      const [u, v, r] = a, dx = u - x, dy = v - y, h = Math.hypot(dx, dy) / 2; if (h < 1e-9) continue;
+      const R = Math.max(Math.abs(r), h), d = Math.sqrt(Math.max(0, R * R - h * h)), mx = (x + u) / 2, my = (y + v) / 2, s = r > 0 ? 1 : -1;
+      const cx = mx - s * dy / (2 * h) * d, cy = my + s * dx / (2 * h) * d; let a0 = Math.atan2(y - cy, x - cx), a1 = Math.atan2(v - cy, u - cx);
+      if (s > 0) { while (a1 <= a0) a1 += 2 * Math.PI; } else { while (a1 >= a0) a1 -= 2 * Math.PI; }
+      const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 36))); for (let k = 1; k <= n; k++) { const t = a0 + (a1 - a0) * k / n; push(cx + R * Math.cos(t), cy + R * Math.sin(t)); }
+    } else if (op === "Q" || op === "C") {
+      const P = op === "Q" ? [[x, y], [a[0], a[1]], [a[0], a[1]], [a[2], a[3]]].map((p, k) => k === 1 ? [x + 2 / 3 * (a[0] - x), y + 2 / 3 * (a[1] - y)] : k === 2 ? [a[2] + 2 / 3 * (a[0] - a[2]), a[3] + 2 / 3 * (a[1] - a[3])] : p) : [[x, y], [a[0], a[1]], [a[2], a[3]], [a[4], a[5]]];
+      const n = 32; for (let k = 1; k <= n; k++) { const t = k / n, m = 1 - t; push(m * m * m * P[0][0] + 3 * m * m * t * P[1][0] + 3 * m * t * t * P[2][0] + t * t * t * P[3][0], m * m * m * P[0][1] + 3 * m * m * t * P[1][1] + 3 * m * t * t * P[2][1] + t * t * t * P[3][1]); }
+    } else if (op === "Z") { cur = null; }
+    else throw new Error(`Unknown path command "${c[0]}".`);
+  }
+  return loops.map(l => { const o = l.filter((p, k) => k === 0 || Math.hypot(p[0] - l[k - 1][0], p[1] - l[k - 1][1]) > 1e-6); if (o.length > 2 && Math.hypot(o[0][0] - o[o.length - 1][0], o[0][1] - o[o.length - 1][1]) < 1e-6) o.pop(); return o; }).filter(l => l.length >= 3);
+}
+const RX_PLANE = { XY: (at) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, at, 1], XZ: (at) => [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, at, 0, 1], YZ: (at) => [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, at, 0, 0, 1] };
+// ---- one shape → Manifold
+function rxShape(W, sh, vars) {
+  const ev = v => rxEval(v, vars), v3 = (a, d) => (a || d || [0, 0, 0]).map(ev), { Manifold, CrossSection } = W;
+  let m; const t = sh.type;
+  if (t === "box") { const s = v3(sh.size), at = v3(sh.at); if (s.some(x => x <= 0)) throw new Error("A box needs positive sizes."); m = Manifold.cube(s, false).translate(at); }
+  else if (t === "roundBox") { const s = v3(sh.size), at = v3(sh.at), r = Math.min(ev(sh.r || 0), s[0] / 2 - 1e-3, s[1] / 2 - 1e-3); const pts = r > 0 ? rxPath([["M", r, 0], ["L", s[0] - r, 0], ["A", s[0], r, r], ["L", s[0], s[1] - r], ["A", s[0] - r, s[1], r], ["L", r, s[1]], ["A", 0, s[1] - r, r], ["L", 0, r], ["A", r, 0, r], ["Z"]], vars) : [[[0, 0], [s[0], 0], [s[0], s[1]], [0, s[1]]]]; m = Manifold.extrude(new CrossSection(pts, "EvenOdd"), s[2]).translate(at); }
+  else if (t === "cylinder") { const r = sh.d != null ? ev(sh.d) / 2 : ev(sh.r), r2 = sh.r2 != null ? ev(sh.r2) : r, h = ev(sh.h), at = v3(sh.at), seg = Math.max(24, Math.min(256, Math.ceil(2 * Math.PI * Math.max(r, r2) / 0.6))); m = Manifold.cylinder(h, r, r2, seg); if (sh.axis === "x") m = m.rotate([0, 90, 0]); else if (sh.axis === "y") m = m.rotate([-90, 0, 0]); m = m.translate(at); }
+  else if (t === "extrude") { const loops = rxPath(sh.path, vars), d = ev(sh.depth), pl = RX_PLANE[sh.plane || "XY"]; if (!pl) throw new Error(`Unknown plane "${sh.plane}".`); if (!loops.length) throw new Error("The path has no closed area."); m = Manifold.extrude(new CrossSection(loops, "EvenOdd"), d).transform(pl(ev(sh.at || 0))); }
+  else if (t === "revolve") { const loops = rxPath(sh.path, vars), at = v3(sh.at); m = Manifold.revolve(new CrossSection(loops, "EvenOdd"), 96, sh.degrees != null ? ev(sh.degrees) : 360).translate(at); }
+  else throw new Error(`Unknown shape type "${t}".`);
+  if (sh.rotate) { const r = v3(sh.rotate), bb = m.boundingBox(), c = [0, 1, 2].map(k => (bb.min[k] + bb.max[k]) / 2), pv = sh.pivot ? v3(sh.pivot) : c; m = m.translate(pv.map(x => -x)).rotate(r).translate(pv); }
+  return m;
+}
+function rxFeatureKey(f, vars) { // the feature with every formula replaced by its number: same key = same geometry
+  const num = o => { if (typeof o !== "string") return o; try { return +rxEval(o, vars).toFixed(6); } catch (e) { return o; } };
+  const WORDS = new Set(["type", "op", "plane", "axis", "keep"]);
+  const walk = (o, key) => {
+    if (key === "path" && Array.isArray(o)) return o.map(c => [c[0], ...c.slice(1).map(num)]);
+    if (Array.isArray(o)) return o.map(x => walk(x));
+    if (o && typeof o === "object") return Object.fromEntries(Object.entries(o).filter(([k]) => !["label", "note", "id", "enabled"].includes(k)).map(([k, v]) => [k, WORDS.has(k) ? v : walk(v, k)]));
+    return num(o);
+  };
+  return JSON.stringify(walk(f));
+}
+function rxFeature(W, f, vars) {
+  const key = rxFeatureKey(f, vars); if (RX.cache.has(key)) return { m: RX.cache.get(key), cached: true, key };
+  const tmp = [], keep = x => (tmp.push(x), x);
+  let m = keep(rxShape(W, f.shape, vars));
+  if (f.minus && f.minus.length) m = keep(W.Manifold.difference([m, ...f.minus.map(s => keep(rxShape(W, s, vars)))]));
+  if (f.repeat) { const n = Math.round(rxEval(f.repeat.count, vars)), st = (f.repeat.step || [0, 0, 0]).map(v => rxEval(v, vars)); if (n < 1 || n > 500) throw new Error(`"${f.label || f.id}" repeat count must be 1 to 500.`); const all = []; for (let k = 0; k < n; k++) all.push(keep(m.translate(st.map(x => x * k)))); m = keep(W.Manifold.union(all)); }
+  if (f.mirror) { const ax = { x: 0, y: 1, z: 2 }[f.mirror.axis || "x"], about = rxEval(f.mirror.about != null ? f.mirror.about : 0, vars), n = [0, 0, 0]; n[ax] = 1; const mm = keep(keep(m.mirror(n)).translate(n.map(x => x * 2 * about))); m = f.mirror.keep === false ? mm : keep(W.Manifold.union([m, mm])); }
+  for (const x of tmp) if (x !== m) try { x.delete(); } catch (e) {}
+  if (RX.cache.size > 400) RX.cache.clear(); RX.cache.set(key, m);
+  return { m, cached: false, key };
+}
+// Builds a recipe. Returns { tris (Float32Array, plate mm), vars, features: [{ id, label, volume, cached }], ms }
+async function buildRecipe(R) {
+  const W = await manifoldLib(), t0 = performance.now(), vars = rxVars(R), feats = [];
+  let acc = null; const own = new Set(); // intermediate results this build created (cached feature solids are kept)
+  const swap = n => { if (acc && own.has(acc)) { try { acc.delete(); } catch (e) {} own.delete(acc); } acc = n; own.add(n); };
+  for (const f of R.features) {
+    if (f.enabled === false) continue;
+    let r; try { r = rxFeature(W, f, vars); } catch (e) { throw new UserError(`Feature "${f.label || f.id}": ${e.message}`); }
+    const op = f.op || "add";
+    if (!acc) { if (op !== "add") throw new UserError(`The first feature ("${f.label || f.id}") must add material.`); acc = r.m; }
+    else if (op === "add") swap(W.Manifold.union([acc, r.m])); else if (op === "cut") swap(W.Manifold.difference([acc, r.m])); else if (op === "keep") swap(W.Manifold.intersection([acc, r.m]));
+    else throw new UserError(`Feature "${f.label || f.id}": op must be add, cut or keep.`);
+    feats.push({ id: f.id, label: f.label || f.id, op, volume: r.m.volume(), cached: r.cached, key: r.key });
+  }
+  if (!acc || acc.isEmpty()) throw new UserError("The recipe made no solid.");
+  const st = acc.status(), stv = st && typeof st === "object" ? st.value : st; if (stv && stv !== 0 && stv !== "NoError") throw new UserError("The geometry engine reported an error (" + (st.constructor && st.constructor.name || stv) + ").");
+  // Export triangles, welded on a 0.001 mm grid (the precision of the app's and most slicers' checks; points move
+  // by under a micron). Triangles that are flat or collapse when welded carry no surface and are dropped: the engine
+  // keeps such slivers in its topology, but a slicer would read them as non-manifold edges.
+  const mesh = acc.getMesh(), np = mesh.numProp, V = mesh.vertProperties, T = mesh.triVerts, nv = V.length / np;
+  const rep = new Int32Array(nv), grid = new Map();
+  for (let i = 0; i < nv; i++) { const k = Math.round(V[i * np] * 1000) + "," + Math.round(V[i * np + 1] * 1000) + "," + Math.round(V[i * np + 2] * 1000); const r = grid.get(k); if (r === undefined) { grid.set(k, i); rep[i] = i; } else rep[i] = r; }
+  const keepT = []; let zero = 0;
+  for (let t = 0; t < T.length; t += 3) {
+    const ia = rep[T[t]], ib = rep[T[t + 1]], ic = rep[T[t + 2]]; if (ia === ib || ib === ic || ia === ic) { zero++; continue; }
+    const a = ia * np, b = ib * np, c = ic * np, ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], vx = V[c] - V[a], vy = V[c + 1] - V[a + 1], vz = V[c + 2] - V[a + 2];
+    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 2e-6) { zero++; continue; } keepT.push([ia, ib, ic]);
+  }
+  const tris = new Float32Array(keepT.length * 9);
+  keepT.forEach((tv, n) => { for (let k = 0; k < 3; k++) { const o = tv[k] * np; tris[n * 9 + k * 3] = V[o]; tris[n * 9 + k * 3 + 1] = V[o + 1]; tris[n * 9 + k * 3 + 2] = V[o + 2]; } });
+  // edges not shared by exactly two triangles after welding = what a slicer would flag
+  const em = new Map(); let bad = 0, badAt = null;
+  for (const tv of keepT) for (let e = 0; e < 3; e++) { const p = tv[e], q = tv[(e + 1) % 3], k = p < q ? p * nv + q : q * nv + p; em.set(k, (em.get(k) || 0) + 1); }
+  for (const [k, n] of em) if (n !== 2) { bad++; if (!badAt) { const v = Math.floor(k / nv); badAt = [V[v * np], V[v * np + 1], V[v * np + 2]].map(x => +x.toFixed(2)); } }
+  const parts = acc.decompose(), out = { tris, vars, features: feats, volume: acc.volume(), genus: acc.genus(), ms: performance.now() - t0, bodies: parts.length, repaired: zero, badEdges: bad, badAt };
+  for (const x of parts) try { x.delete(); } catch (e) {} if (own.has(acc)) try { acc.delete(); } catch (e) {}
+  return out;
+}
+function rxValidate(R) { // structural checks before building, with plain messages
+  const errs = [];
+  if (!R || typeof R !== "object") return ["The recipe isn't a JSON object."];
+  if (!Array.isArray(R.params)) errs.push("params must be a list."); if (!Array.isArray(R.features) || !R.features.length) errs.push("features must be a non-empty list.");
+  const ids = new Set(); for (const p of R.params || []) { if (!/^[A-Za-z_]\w*$/.test(p.id || "")) errs.push(`Parameter id "${p.id}" must be a simple name.`); if (ids.has(p.id)) errs.push(`Parameter "${p.id}" appears twice.`); ids.add(p.id); if (p.expr == null && typeof p.value !== "number") errs.push(`Parameter "${p.id}" needs a number value or an expr.`); }
+  const fids = new Set(); for (const f of R.features || []) { if (!f.id) errs.push("Every feature needs an id."); if (fids.has(f.id)) errs.push(`Feature "${f.id}" appears twice.`); fids.add(f.id); if (!f.shape || !f.shape.type) errs.push(`Feature "${f.id}" needs a shape with a type.`); }
+  return errs;
+}
+// which parameters each feature depends on (directly or through derived parameters)
+function rxDeps(R) {
+  const direct = new Map(R.params.map(p => [p.id, new Set(rxNames(p.expr != null ? p.expr : p.value))]));
+  const close = names => { const out = new Set(), st = [...names]; while (st.length) { const n = st.pop(); if (out.has(n)) continue; out.add(n); for (const d of direct.get(n) || []) st.push(d); } return out; };
+  const scan = o => Array.isArray(o) ? o.flatMap(scan) : o && typeof o === "object" ? Object.entries(o).filter(([k]) => !["label", "note", "id"].includes(k)).flatMap(([, v]) => scan(v)) : rxNames(o);
+  return new Map(R.features.map(f => [f.id, close(scan(f))]));
+}
+/* Built-in recipes. Requirements are measurable checks taken from the customer's brief; the compliance score runs them on the built mesh. */
+const RECIPES = {
+  "perfume-shelf-2tier": {
+    recipe: 1, name: "Perfume & cologne shelf · 2 tiers", units: "mm", printer: "h2d",
+    brief: "Two staggered tiers, each for three 3.4 oz (100 ml) bottles. 280 × 200 × 105 mm, upper tier elevation 95 mm, shelf 6 mm, walls 5 mm, lips 4 mm, corner radius 8 mm. Concealed ribs, flat base, no supports, single piece, H2D.",
+    params: [
+      { id: "W", label: "Overall width", value: 280, min: 150, max: 325, step: 1, group: "Overall" },
+      { id: "D", label: "Overall depth", value: 200, min: 120, max: 320, step: 1, group: "Overall" },
+      { id: "ys", label: "Lower tier depth (riser position)", value: 100, min: 60, max: 200, step: 1, group: "Tiers" },
+      { id: "ue", label: "Upper tier elevation (underside)", value: 95, min: 30, max: 250, step: 1, group: "Tiers" },
+      { id: "st", label: "Shelf thickness", value: 6, min: 3, max: 15, step: 0.5, group: "Structure" },
+      { id: "wt", label: "Wall thickness", value: 5, min: 2, max: 12, step: 0.5, group: "Structure" },
+      { id: "lh", label: "Retaining lip height", value: 4, min: 0, max: 20, step: 0.5, group: "Tiers" },
+      { id: "cr", label: "Corner radius", value: 8, min: 0, max: 30, step: 0.5, group: "Look" },
+      { id: "y0", label: "Side curve starts at (from front)", value: 40, min: 5, max: 95, step: 1, group: "Look" },
+      { id: "fr", label: "Side panel front tip radius", value: 3, min: 0, max: 5, step: 0.5, group: "Look" },
+      { id: "n_ribs", label: "Concealed ribs", value: 5, min: 1, max: 12, step: 1, group: "Structure" },
+      { id: "g", label: "Underside brace size (45°)", value: 8, min: 0, max: 20, step: 1, group: "Structure" },
+      { id: "ov", label: "Hidden joint overlap (fuses parts that meet)", expr: "0.2" },
+      { id: "H", label: "Overall height", expr: "ue + st + lh" },
+      { id: "top", label: "Upper tier surface", expr: "ue + st" },
+      { id: "low_lip", label: "Lower side lip top", expr: "st + lh" },
+      { id: "span", label: "Gap between ribs", expr: "(W - 2*wt - n_ribs*wt) / (n_ribs + 1)" },
+      { id: "pitch", label: "Rib spacing", expr: "span + wt" },
+      { id: "ya", label: "Rib opening start", expr: "ys + wt + 15" },
+      { id: "yb", label: "Rib opening end", expr: "D - wt - 15" },
+      { id: "z_apex", label: "Rib opening apex", expr: "ue - g - 8" },
+      { id: "z_side", label: "Rib opening side height", expr: "z_apex - (yb - ya) / 2" }
+    ],
+    features: [
+      { id: "lower_tier", label: "Lower tier shelf", op: "add", shape: { type: "box", size: ["W", "ys + wt", "st"], at: [0, 0, 0] } },
+      { id: "upper_block", label: "Upper tier (riser, back wall, shelf, rounded front edge)", op: "add", shape: { type: "box", size: ["W - 2*wt + 2*ov", "D - ys", "top"], at: ["wt - ov", "ys", 0] },
+        minus: [{ type: "extrude", plane: "YZ", at: -1, depth: "W + 2", path: [["M", "ys - 1", "H - cr - ov"], ["L", "ys - ov", "H - cr"], ["A", "ys + cr", "H + ov", "-(cr + ov)"], ["L", "ys + cr", "H + 1"], ["L", "ys - 1", "H + 1"], ["Z"]] }] },
+      { id: "hollow", label: "Hollow underside", op: "cut", shape: { type: "box", size: ["W - 2*wt + 2", "D - ys - 2*wt", "ue + 1"], at: ["wt - 1", "ys + wt", -1] } },
+      { id: "ribs", label: "Concealed ribs with lightening openings", op: "add",
+        shape: { type: "box", size: ["wt", "D - ys - 2*wt + 2*ov", "ue + ov"], at: ["wt + span", "ys + wt - ov", 0] },
+        minus: [{ type: "extrude", plane: "YZ", at: "wt + span - 1", depth: "wt + 2", path: [["M", "ya", 12], ["L", "yb", 12], ["L", "yb", "z_side"], ["L", "(ya + yb)/2", "z_apex"], ["L", "ya", "z_side"], ["Z"]] }],
+        repeat: { count: "n_ribs", step: ["pitch", 0, 0] } },
+      { id: "rib_braces", label: "45° braces beside each rib", op: "add",
+        shape: { type: "extrude", plane: "XZ", at: "ys + wt - ov", depth: "D - ys - 2*wt + 2*ov", path: [["M", "wt + span + ov", "ue + ov"], ["L", "wt + span - g", "ue + ov"], ["L", "wt + span + ov", "ue - g"], ["Z"], ["M", "wt + span + wt - ov", "ue + ov"], ["L", "wt + span + wt - ov", "ue - g"], ["L", "wt + span + wt + g", "ue + ov"], ["Z"]] },
+        repeat: { count: "n_ribs", step: ["pitch", 0, 0] } },
+      { id: "side_braces", label: "45° braces along the side walls", op: "add",
+        shape: { type: "extrude", plane: "XZ", at: "ys + wt - ov", depth: "D - ys - 2*wt + 2*ov", path: [["M", "wt - ov/2", "ue + ov"], ["L", "wt - ov/2", "ue - g"], ["L", "wt + g", "ue + ov"], ["Z"], ["M", "W - wt + ov/2", "ue + ov"], ["L", "W - wt - g", "ue + ov"], ["L", "W - wt + ov/2", "ue - g"], ["Z"]] } },
+      { id: "front_back_braces", label: "45° braces along the riser and back wall", op: "add",
+        shape: { type: "extrude", plane: "YZ", at: "wt - ov/2", depth: "W - 2*wt + ov", path: [["M", "ys + wt - ov", "ue + ov"], ["L", "ys + wt - ov", "ue - g"], ["L", "ys + wt + g", "ue + ov"], ["Z"], ["M", "D - wt + ov", "ue + ov"], ["L", "D - wt - g", "ue + ov"], ["L", "D - wt + ov", "ue - g"], ["Z"]] } },
+      { id: "back_lip", label: "Back retaining lip (upper tier)", op: "add", shape: { type: "box", size: ["W - 2*wt + ov", "wt", "lh + ov"], at: ["wt - ov/2", "D - wt", "top - ov"] } },
+      { id: "side_panels", label: "Curved side panels (side lips)", op: "add",
+        shape: { type: "extrude", plane: "YZ", at: 0, depth: "wt", path: [["M", 0, 0], ["L", "D", 0], ["L", "D", "H"], ["L", "ys + cr", "H"], ["A", "ys", "H - cr", "cr"], ["C", "ys", "H - cr - 0.55*(H - cr - low_lip)", "y0 + 0.55*(ys - y0)", "low_lip", "y0", "low_lip"], ["L", "fr", "low_lip"], ["A", 0, "low_lip - fr", "fr"], ["Z"]] },
+        mirror: { axis: "x", about: "W/2" } },
+      { id: "corners", label: "Rounded plan corners", op: "keep", shape: { type: "roundBox", size: ["W", "D", "H"], r: "cr", at: [0, 0, 0] } }
+    ],
+    requirements: [
+      { id: "w", label: "Overall width 280 mm", check: "size", axis: "x", value: 280, tol: 0.05 },
+      { id: "d", label: "Overall depth 200 mm", check: "size", axis: "y", value: 200, tol: 0.05 },
+      { id: "h", label: "Overall height 105 mm", check: "size", axis: "z", value: 105, tol: 0.05 },
+      { id: "elev", label: "Upper tier elevation 95 mm (underside)", check: "probe", from: [70, 150, -5], dir: "+z", value: 95, tol: 0.05 },
+      { id: "upper_surf", label: "Upper shelf 6 mm thick (surface at 101 mm)", check: "probe", from: [70, 150, 300], dir: "-z", value: 101, tol: 0.05 },
+      { id: "lower_surf", label: "Lower shelf 6 mm thick", check: "probe", from: [140, 50, 300], dir: "-z", value: 6, tol: 0.05 },
+      { id: "lip_back", label: "Back lip 4 mm above the upper tier", check: "probe", from: [140, 197.5, 300], dir: "-z", value: 105, tol: 0.05 },
+      { id: "lip_side_low", label: "Side lips 4 mm above the lower tier", check: "probe", from: [2.5, 25, 300], dir: "-z", value: 10, tol: 0.05 },
+      { id: "lip_side_up", label: "Side lips 4 mm above the upper tier", check: "probe", from: [2.5, 150, 300], dir: "-z", value: 105, tol: 0.05 },
+      { id: "depth_low", label: "Lower tier usable depth ≥ 95 mm", check: "probe", from: [140, 0.5, 30], dir: "+y", measure: "distance", op: ">=", value: 94.5 },
+      { id: "depth_up", label: "Upper tier usable depth ≥ 95 mm", check: "probe", from: [140, 100.01, 103], dir: "+y", measure: "distance", op: ">=", value: 94.9 },
+      { id: "wall", label: "Structural walls 5 mm (side panel)", check: "probe", from: [140, 150, 50], dir: "-x", value: 5, tol: 0.05 },
+      { id: "width_use", label: "Usable width fits 3 bottles up to 80 mm wide (≥ 250 mm, assumption)", check: "probe", from: [5.01, 50, 8], dir: "+x", measure: "distance", op: ">=", value: 250 },
+      { id: "corner", label: "Corner radius 8 mm", check: "probe", from: [0, 0, 3], dir: [1, 1, 0], measure: "distance", value: "8*(sqrt(2)-1)", tol: 0.15 },
+      { id: "nosupport", label: "No supports: overhangs only as short bridges (≤ 30 mm)", check: "overhang", maxBridge: 30 }
+    ]
+  },
+  "rounded-tray": {
+    recipe: 1, name: "Rounded vanity tray", units: "mm", printer: "x1",
+    brief: "Simple rounded tray with a raised rim.",
+    params: [
+      { id: "W", label: "Width", value: 200, min: 40, max: 320, step: 1, group: "Overall" },
+      { id: "D", label: "Depth", value: 120, min: 40, max: 320, step: 1, group: "Overall" },
+      { id: "H", label: "Height", value: 15, min: 4, max: 80, step: 0.5, group: "Overall" },
+      { id: "base", label: "Floor thickness", value: 3, min: 1.2, max: 10, step: 0.2, group: "Structure" },
+      { id: "wall", label: "Rim thickness", value: 4, min: 1.2, max: 15, step: 0.2, group: "Structure" },
+      { id: "r", label: "Corner radius", value: 14, min: 0, max: 60, step: 0.5, group: "Look" }
+    ],
+    features: [
+      { id: "body", label: "Tray body", op: "add", shape: { type: "roundBox", size: ["W", "D", "H"], r: "r", at: [0, 0, 0] } },
+      { id: "pocket", label: "Inner pocket", op: "cut", shape: { type: "roundBox", size: ["W - 2*wall", "D - 2*wall", "H"], r: "max(r - wall, 0.5)", at: ["wall", "wall", "base"] } }
+    ],
+    requirements: [
+      { id: "w", label: "Width 200 mm", check: "size", axis: "x", value: 200, tol: 0.05 },
+      { id: "d", label: "Depth 120 mm", check: "size", axis: "y", value: 120, tol: 0.05 },
+      { id: "h", label: "Height 15 mm", check: "size", axis: "z", value: 15, tol: 0.05 }
+    ]
+  }
+};
+/* Recipe builder UI: build a part from a recipe, re-build it when its dimensions change. */
+function rxToStl(out, R) {
+  const t = out.tris, b = triBBox(t); for (let i = 0; i < t.length; i += 3) { t[i] -= b[0]; t[i + 1] -= b[1]; t[i + 2] -= b[2]; }
+  return { tris: t, nat: { x: b[3] - b[0], y: b[4] - b[1], z: b[5] - b[2] }, name: slug(R.name || "recipe"), offset: [b[0], b[1], b[2]] };
+}
+function rxDefectText(out) { return out.badEdges ? ` ⚠ ${out.badEdges} edges near (${out.badAt.join(", ")}) mm are shared by more or fewer than two faces: two features touch exactly there. Make them overlap by about 0.2 mm.` : ""; }
+function rxClone(R) { return JSON.parse(JSON.stringify(R)); }
+async function startRecipe(R, st) {
+  st = st || $("rcStatus"); const errs = rxValidate(R);
+  if (errs.length) { st.className = "status err"; st.textContent = "This recipe can't be built: " + errs.join(" "); return false; }
+  st.className = "status"; st.textContent = "Building from the recipe…";
+  try {
+    R = rxClone(R); const out = await buildRecipe(R), stl = rxToStl(out, R);
+    if (R.printer && PRINTERS[R.printer]) setProfile(R.printer, true);
+    S.stl = stl; S.draft = false; S.artImg = null; S.design = null; $("ltText").value = ""; S.snap = null; setMode("contain"); $("pRot").value = 0;
+    S.rxOut = out;
+    startModel({ kind: "stl", product: "custom", recipe: R, descName: R.name, request: R.brief || "" }, { x: +stl.nat.x.toFixed(3), y: +stl.nat.y.toFixed(3), z: +stl.nat.z.toFixed(3) }, true, "x");
+    S.surfSel = "auto";
+    st.className = out.badEdges ? "status err" : "status ok"; st.textContent = `Built ${out.features.length} features in ${Math.round(out.ms)} ms: ${stl.nat.x.toFixed(1)} × ${stl.nat.y.toFixed(1)} × ${stl.nat.z.toFixed(1)} mm, ${out.bodies === 1 ? "one solid piece" : out.bodies + " separate pieces"}.` + rxDefectText(out);
+    return true;
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = e.message || "The recipe couldn't be built."; return false; }
+}
+// Re-build after a dimension change. Only features whose numbers changed are rebuilt (the rest come from the cache).
+async function rebuildRecipe(R, st) {
+  st = st || $("rcEdStatus") || $("rcStatus");
+  const out = await buildRecipe(R), stl = rxToStl(out, R);
+  S.stl = stl; S.rxOut = out; S.spec = { ...S.spec, recipe: R };
+  S.dims = { x: +stl.nat.x.toFixed(3), y: +stl.nat.y.toFixed(3), z: +stl.nat.z.toFixed(3) }; S.dims0 = { ...S.dims };
+  S.snap = null; writeDims(); await rebuild(); histPush();
+  const n = out.features.filter(f => !f.cached).length;
+  if (st) { st.className = "status ok"; st.textContent = (n === out.features.length ? `Rebuilt all ${n} features` : `Rebuilt ${n} of ${out.features.length} features (the others were unchanged)`) + ` in ${Math.round(out.ms)} ms. Now ${S.dims.x.toFixed(1)} × ${S.dims.y.toFixed(1)} × ${S.dims.z.toFixed(1)} mm.`; }
+  return out;
+}
+$("rcTpl").innerHTML = Object.entries(RECIPES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join("");
+$("rcBuild").onclick = () => startRecipe(RECIPES[$("rcTpl").value]);
+$("rcImport").onclick = () => $("rcFile").click();
+$("rcFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { await startRecipe(JSON.parse(await f.text())); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That file isn't a valid recipe (JSON): " + err.message; } };
+$("rcPasteGo").onclick = async () => { try { await startRecipe(JSON.parse($("rcPaste").value)); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That text isn't valid recipe JSON: " + err.message; } };
+async function exportRecipe() { const R = S.spec && S.spec.recipe; if (!R) return; await saveFile(`${slug(R.name || "recipe")}_recipe_${stampNow()}.json`, new TextEncoder().encode(JSON.stringify(R, null, 2))); }
+/* Live dimension editor, dimension locks and modify-only-selected-feature (recipe parts). */
+const ED = { timer: null, scope: "" };
+function rxKeys(R) { const vars = rxVars(R); return new Map(R.features.map(f => [f.id, rxFeatureKey(f, vars)])); }
+// Which features may change when only `scope` is being modified: the scope itself.
+// Returns problems: locked parameters that changed, and features outside the scope whose geometry changed.
+function rxScopeCheck(oldR, newR, scope) {
+  const out = [], oldP = new Map(oldR.params.map(p => [p.id, p]));
+  for (const p of newR.params) { const o = oldP.get(p.id); if (o && o.locked && o.expr == null && +o.value !== +p.value) out.push(`"${o.label || o.id}" is locked at ${o.value} mm`); }
+  if (scope) {
+    const a = rxKeys(oldR), b = rxKeys(newR);
+    for (const f of newR.features) if (f.id !== scope && a.has(f.id) && a.get(f.id) !== b.get(f.id)) out.push(`"${f.label || f.id}" would change too`);
+    for (const id of a.keys()) if (!b.has(id)) out.push(`feature "${id}" would be removed`);
+  }
+  return out;
+}
+function rxParamUsers(R) { const deps = rxDeps(R), users = new Map(); for (const [fid, ps] of deps) for (const p of ps) { if (!users.has(p)) users.set(p, []); users.get(p).push(fid); } return users; }
+function renderRecipeEditor() {
+  const card = $("rcEdCard"), R = S.spec && S.spec.recipe; card.classList.toggle("hidden", !R); if (!R) return;
+  const users = rxParamUsers(R), fl = new Map(R.features.map(f => [f.id, f.label || f.id])), vars = (() => { try { return rxVars(R); } catch (e) { return {}; } })();
+  $("rcEdScope").innerHTML = `<option value="">All features</option>` + R.features.map(f => `<option value="${esc(f.id)}"${ED.scope === f.id ? " selected" : ""}>${esc(f.label || f.id)}</option>`).join("");
+  const groups = {}; for (const p of R.params) if (p.expr == null) (groups[p.group || "Dimensions"] = groups[p.group || "Dimensions"] || []).push(p);
+  $("rcEdParams").innerHTML = Object.entries(groups).map(([g, ps]) => `<h4 class="sub">${esc(g)}</h4>` + ps.map(p => {
+    const u = users.get(p.id) || [], inScope = !ED.scope || u.includes(ED.scope), others = ED.scope ? u.filter(f => f !== ED.scope) : [], dis = p.locked || !inScope;
+    const names = a => a.length > 3 ? `${a.length} features` : a.map(f => fl.get(f)).join(", ");
+    const why = p.locked ? "Locked" : !inScope ? "Not part of the selected feature" : others.length ? "Also shapes " + names(others) : u.length ? "Shapes " + names(u) : "Not used by any feature";
+    return `<div style="display:flex;gap:10px;align-items:center;margin:6px 0"><label class="f" for="rp_${p.id}" style="flex:1;min-width:0">${esc(p.label || p.id)}<span class="unit" data-unit="${p.unit || (p.step && p.step >= 1 && /count|ribs|number/i.test(p.label || "") ? "" : "mm")}"><input type="number" id="rp_${p.id}" data-p="${p.id}" value="${p.value}" ${p.min != null ? `min="${p.min}"` : ""} ${p.max != null ? `max="${p.max}"` : ""} step="${p.step || 0.1}" ${dis ? "disabled" : ""}></span><span class="note" title="${esc(u.map(f => fl.get(f)).join(", "))}">${esc(why)}</span></label><button class="btn small" style="flex:0 0 auto;width:44px" data-lock="${p.id}" aria-pressed="${!!p.locked}" aria-label="${p.locked ? "Unlock" : "Lock"} ${esc(p.label || p.id)}" title="${p.locked ? "Unlock" : "Lock"} this dimension">${p.locked ? "🔒" : "🔓"}</button></div>`;
+  }).join("")).join("") + `<details class="help"><summary>Calculated from these (read-only)</summary><ul class="smlist">${R.params.filter(p => p.expr != null).map(p => `<li>${esc(p.label || p.id)}: <b>${vars[p.id] != null ? (+vars[p.id].toFixed(3)) : "?"}</b> <span class="muted">= ${esc(String(p.expr))}</span></li>`).join("")}</ul></details>`;
+  $("rcEdParams").querySelectorAll("input[data-p]").forEach(inp => inp.addEventListener("input", () => { clearTimeout(ED.timer); ED.timer = setTimeout(() => editParam(inp.dataset.p, parseFloat(inp.value)), 300); }));
+  $("rcEdParams").querySelectorAll("[data-lock]").forEach(b => b.onclick = () => toggleLock(b.dataset.lock));
+  const locked = R.params.filter(p => p.expr == null && p.locked).length, total = R.params.filter(p => p.expr == null).length;
+  $("rcEdLockAll").textContent = locked === total ? "Unlock all dimensions" : "Lock all dimensions";
+}
+async function editParam(id, v) {
+  const R = S.spec.recipe, st = $("rcEdStatus"), p = R.params.find(x => x.id === id); if (!p || !Number.isFinite(v)) return;
+  if (p.min != null && v < p.min || p.max != null && v > p.max) { st.className = "status err"; st.textContent = `${p.label || id} must be between ${p.min} and ${p.max}.`; return; }
+  const N = rxClone(R); N.params.find(x => x.id === id).value = v;
+  const probs = rxScopeCheck(R, N, ED.scope);
+  if (probs.length) { st.className = "status err"; st.textContent = "Not changed: " + probs.join("; ") + "." + (ED.scope ? " Pick All features to change shared dimensions." : ""); renderRecipeEditor(); return; }
+  try { await rebuildRecipe(N, st); } catch (e) { st.className = "status err"; st.textContent = e.message; }
+  renderRecipeEditor();
+}
+function toggleLock(id) { const N = rxClone(S.spec.recipe), p = N.params.find(x => x.id === id); if (!p) return; p.locked = !p.locked; S.spec = { ...S.spec, recipe: N }; histPush(); renderRecipeEditor(); }
+function rxLockAll(on, why) { if (!S.spec || !S.spec.recipe) return; const N = rxClone(S.spec.recipe); for (const p of N.params) if (p.expr == null) p.locked = on; S.spec = { ...S.spec, recipe: N }; renderRecipeEditor(); if (why) { $("rcEdStatus").className = "status ok"; $("rcEdStatus").textContent = why; } }
+$("rcEdScope").addEventListener("input", () => { ED.scope = $("rcEdScope").value; renderRecipeEditor(); });
+$("rcEdLockAll").onclick = () => { const R = S.spec.recipe, all = R.params.filter(p => p.expr == null).every(p => p.locked); rxLockAll(!all, all ? "All dimensions unlocked. Changes after approval need a new approval." : "All dimensions locked."); histPush(); };
+$("rcEdExport").onclick = () => exportRecipe();
+/* =========================================================
+   Design compliance score: measured on the actual mesh, never an AI's opinion.
+   Recipe requirements (sizes, ray probes, clearances, bridges) + universal checks (watertight, single body,
+   printer fit, wall thickness, supports). Score = checks passed / checks run.
+   ========================================================= */
+function csRay(T, p, d) { // nearest hit distance along unit direction d (brute force: exact, fine for a few probes)
+  let best = Infinity; for (let o = 0; o < T.length; o += 9) { const h = rayTriT(p, d, T, o); if (h > 1e-6 && h < best) best = h; } return best;
+}
+const CS_DIRS = { "+x": [1, 0, 0], "-x": [-1, 0, 0], "+y": [0, 1, 0], "-y": [0, -1, 0], "+z": [0, 0, 1], "-z": [0, 0, -1] };
+function csBridges(T) { // groups of connected downward faces above the plate; span = shorter side of each group's footprint
+  const nt = T.length / 9, zmin = triBBox(T)[2], down = [];
+  for (let t = 0; t < nt; t++) { const n = triNormal(T, t); if (n[3] > 1e-9 && n[2] < -0.7072 && Math.min(T[t * 9 + 2], T[t * 9 + 5], T[t * 9 + 8]) > zmin + 0.05) down.push(t); }
+  if (!down.length) return { span: 0, area: 0, groups: 0 };
+  const key = (t, k) => Math.round(T[t * 9 + k * 3] * 1000) + "," + Math.round(T[t * 9 + k * 3 + 1] * 1000) + "," + Math.round(T[t * 9 + k * 3 + 2] * 1000);
+  const par = new Map(down.map(t => [t, t])), find = x => { while (par.get(x) !== x) { par.set(x, par.get(par.get(x))); x = par.get(x); } return x; }, byV = new Map();
+  for (const t of down) for (let k = 0; k < 3; k++) { const v = key(t, k), o = byV.get(v); if (o === undefined) byV.set(v, t); else { const a = find(t), b = find(o); if (a !== b) par.set(a, b); } }
+  const g = new Map(); let area = 0;
+  for (const t of down) { const r = find(t), b = g.get(r) || [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < 3; k++) { const x = T[t * 9 + k * 3], y = T[t * 9 + k * 3 + 1]; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } g.set(r, b); area += triNormal(T, t)[3] / 2; }
+  let span = 0; for (const b of g.values()) span = Math.max(span, Math.min(b[2] - b[0], b[3] - b[1]));
+  return { span, area, groups: g.size };
+}
+function complianceScore() {
+  if (!S.base) return null;
+  const items = [], add = (label, pass, measured, source) => items.push({ label, pass: !!pass, measured, source });
+  const ex = exportChecks(), v = ex.v, pf = printerFit(), R = S.spec && S.spec.recipe, mc = (() => { try { return modelCheck(); } catch (e) { return null; } })();
+  // recipe requirements, measured in the recipe's own coordinates
+  if (R && R.requirements && S.stl) {
+    const off = S.stl.offset || [0, 0, 0], T = new Float32Array(S.stl.tris.length); for (let i = 0; i < T.length; i += 3) { T[i] = S.stl.tris[i] + off[0]; T[i + 1] = S.stl.tris[i + 1] + off[1]; T[i + 2] = S.stl.tris[i + 2] + off[2]; }
+    const bb = triBBox(T), vars = (() => { try { return rxVars(R); } catch (e) { return {}; } })(), val = x => { try { return rxEval(x, vars); } catch (e) { return NaN; } };
+    let br = null;
+    for (const q of R.requirements) {
+      try {
+        if (q.check === "size") { const a = { x: 0, y: 1, z: 2 }[q.axis], m = bb[a + 3] - bb[a], want = val(q.value), tol = q.tol != null ? +q.tol : 0.05; add(q.label, Math.abs(m - want) <= tol, `${m.toFixed(2)} mm (want ${want.toFixed(2)} ± ${tol})`, "requirement"); }
+        else if (q.check === "probe") {
+          let d = Array.isArray(q.dir) ? q.dir.map(val) : CS_DIRS[q.dir]; if (!d) throw new Error("bad dir"); const L = Math.hypot(...d); d = d.map(x => x / L);
+          const p = q.from.map(val), h = csRay(T, p, d), want = val(q.value), tol = q.tol != null ? +q.tol : 0.05, op = q.op || "=";
+          if (!Number.isFinite(h)) { add(q.label, false, "nothing there (ray missed the part)", "requirement"); continue; }
+          const ax = d.findIndex(x => Math.abs(x) === 1), m = q.measure === "distance" || ax < 0 ? h : p[ax] + d[ax] * h;
+          const pass = op === ">=" ? m >= want - 1e-6 : op === "<=" ? m <= want + 1e-6 : Math.abs(m - want) <= tol;
+          add(q.label, pass, `${m.toFixed(2)} mm (want ${op === "=" ? "" : op + " "}${want.toFixed(2)}${op === "=" ? " ± " + tol : ""})`, "requirement");
+        } else if (q.check === "overhang") { br = br || csBridges(T); const mx = val(q.maxBridge != null ? q.maxBridge : 30); add(q.label, br.span <= mx, br.span ? `longest unsupported span ${br.span.toFixed(1)} mm (max ${mx})` : "no overhangs", "requirement"); }
+        else if (q.check === "volume") { const m = v.volume / 1000, op = q.op || "<="; add(q.label, op === "<=" ? m <= val(q.value) : m >= val(q.value), `${m.toFixed(1)} cm³`, "requirement"); }
+        else add(q.label, false, `unknown check "${q.check}"`, "requirement");
+      } catch (e) { add(q.label || q.id, false, "couldn't measure: " + e.message, "requirement"); }
+    }
+  }
+  // universal geometry checks
+  add("Watertight, manifold mesh", v.ok, `${v.open} open · ${v.nonman} non-manifold edges`, "geometry");
+  const bodies = v.shells - (v.cavities || 0), raised = !!(S.feat && S.feat.length) && !(S.artImg && S.artImg.pieces > 1);
+  add("One solid piece (no loose parts)", bodies <= 1 || raised, `${bodies} solid shell${bodies === 1 ? "" : "s"}${v.cavities ? `, ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"}` : ""}${raised && bodies > 1 ? " (raised details overlap the base; the slicer merges them)" : ""}`, "geometry");
+  add(`Fits the ${pf.P[3]}`, pf.ok, `${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm in ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm`, "geometry");
+  const dimRow = ex.rows.find(r => /^Model /.test(r[1])); if (dimRow) add("Model matches the requested size", dimRow[0] === "pass", dimRow[1].replace(/<[^>]+>/g, "").split(" STL")[0], "geometry");
+  if (mc) add(`Walls at least ${mc.minWall.toFixed(1)} mm (2 × nozzle)`, mc.wall.thinShare <= 0.001, `thinnest ${mc.wall.min.toFixed(2)} mm, 5% under ${mc.wall.p5.toFixed(2)} mm`, "geometry");
+  if (!R || !R.requirements || !R.requirements.some(q => q.check === "overhang")) { const T = worldTris(), b = csBridges(T); add("Prints without supports (bridges ≤ 30 mm)", b.span <= 30, b.span ? `longest unsupported span ${b.span.toFixed(1)} mm` : "no overhangs", "geometry"); }
+  for (const c of runChecks()) if (c[0] === "bad" && !/build plate|Too big for/.test(c[1])) add(c[1].replace(/<[^>]+>/g, "").split(".")[0], false, "app check", "geometry");
+  const passed = items.filter(i => i.pass).length;
+  return { score: Math.round(passed / items.length * 100), passed, total: items.length, items };
+}
+function renderScore() {
+  const el = $("csList"); if (!el) return; const c = complianceScore(); if (!c) { el.innerHTML = ""; $("csHead").textContent = ""; return; }
+  $("csHead").innerHTML = `<b style="font-size:28px">${c.score}%</b> · ${c.passed} of ${c.total} measured checks pass`;
+  $("csHead").className = "status " + (c.score === 100 ? "ok" : "err");
+  el.innerHTML = c.items.map(i => `<li class="${i.pass ? "" : "bad"}"><b>${i.pass ? "PASS" : "FAIL"}</b>&nbsp;${esc(i.label)} <span class="muted">· ${esc(i.measured)}${i.source === "requirement" ? " · from the brief" : ""}</span></li>`).join("");
+  S.lastScore = c;
+}
+$("csRun").onclick = renderScore;
+/* =========================================================
+   AI writes the instructions (a recipe), not a picture. Design modes decide how strictly it follows the brief.
+   Every AI recipe is built by the engine and measured by the compliance score; failures go back for one repair.
+   ========================================================= */
+const MODES = {
+  strict: "STRICT DESIGN MODE: no creative deviation. Every stated number, feature, quantity and placement is exact. Where the brief is silent, choose the simplest functional option and add no styling, texture or decoration.",
+  creative: "CREATIVE DESIGN MODE: stated requirements are still hard limits and are never changed. Only where the brief is silent may you explore aesthetics (proportions, curves, profiles, rhythm of repeated features). List every creative choice in \"assumptions\" so the customer can see it.",
+  reference: "REFERENCE ACCURACY MODE: the attached reference images are the primary source. Reproduce their silhouette, proportions, angles, curves, openings and edge treatment as closely as possible; numbers given in the text override sizes read from the image. List every detail you inferred because the image doesn't show it in \"assumptions\"."
+};
+function designMode() { return ($("aiMode") && $("aiMode").value) || "strict"; }
+function modeText() { return MODES[designMode()] || MODES.strict; }
+const RECIPE_SPEC = `RECIPE FORMAT (JSON). Units mm. Axes: X = width (left to right), Y = depth (0 = front), Z = up. The part sits on z = 0 with its front-left-bottom corner at the origin and prints in that orientation.
+{"recipe":1,"name":"...","printer":"h2d|h2d2|x1|p1","brief":"one-line summary of the customer's request",
+ "params":[{"id":"W","label":"Overall width","value":280,"min":..,"max":..,"step":1,"group":"Overall"}, {"id":"top","label":"...","expr":"ue + st"}],
+ "features":[{"id":"snake_case","label":"Plain name","op":"add|cut|keep","shape":{...},"minus":[shape,...],"repeat":{"count":"n","step":["pitch",0,0]},"mirror":{"axis":"x","about":"W/2"}}],
+ "requirements":[...]}
+- Every size is a parameter or a formula of parameters (+ - * / ^ ( ) min max abs sqrt round floor ceil sin cos tan atan2 hypot PI; angles in degrees). Every dimension the customer states must be its own editable parameter with that exact value. Derived values use "expr" and are not editable.
+- Features apply in order to one solid: the first must be "add"; "cut" removes, "keep" intersects. "minus" cuts shapes from this feature only. "repeat" makes count copies stepped by step. "mirror" adds a mirrored copy.
+- Shapes: {"type":"box","size":[x,y,z],"at":[x,y,z]} (at = min corner); {"type":"roundBox","size":[x,y,z],"r":r,"at":[..]} (vertical corners rounded); {"type":"cylinder","r":r,"h":h,"at":[cx,cy,z0],"axis":"z|x|y"} (optional "r2" for a cone); {"type":"extrude","plane":"XY|XZ|YZ","path":[...],"depth":d,"at":offset} (XY: path (x,y) extruded +z from z=at; XZ: path (x,z) extruded +y from y=at; YZ: path (y,z) extruded +x from x=at); {"type":"revolve","path":[...],"at":[cx,cy,z0]} (path in (radius, z), revolved around the vertical axis). Any shape may have "rotate":[rx,ry,rz] (degrees, about its centre or "pivot").
+- Path commands: ["M",u,v] ["L",u,v] ["H",u] ["V",v] ["A",u,v,r] (arc to u,v; r > 0 turns left/counter-clockwise, r < 0 turns right) ["Q",cu,cv,u,v] ["C",c1u,c1v,c2u,c2v,u,v] ["Z"]. Several M...Z loops = holes (even-odd).
+- JOINTS: parts that must fuse overlap by 0.2 mm where hidden; never let two features touch only face-to-face, edge-to-edge or at a point. Cut tools extend at least 1 mm past every face they open.
+- FDM: walls >= 2 x nozzle (0.8 mm), no unsupported span over 30 mm, overhangs <= 45 degrees or bridged, flat base on z = 0, single piece unless asked.
+- requirements: measurable translations of EVERY number and constraint in the brief, using the customer's literal numbers (not parameter names):
+  {"id","label","check":"size","axis":"x|y|z","value":280,"tol":0.05}
+  {"id","label","check":"probe","from":[x,y,z],"dir":"+x|-x|+y|-y|+z|-z|[dx,dy,dz]","value":101,"tol":0.05} (first surface hit: its coordinate along that axis)
+  {"id","label","check":"probe","from":[..],"dir":"+y","measure":"distance","op":">=","value":95} (clear distance, e.g. usable depth)
+  {"id","label","check":"overhang","maxBridge":30} {"id","label","check":"volume","op":"<=","value":400} (cm3)
+  Probe start points must be in open air, where the ray will hit the surface being measured.`;
+function recipePrompt(req, nRefs) {
+  const P = PRINTERS[$("printer").value];
+  return `You are a precision CAD engineer. Write the INSTRUCTIONS that build this part as a parametric recipe. Do not describe what it looks like: specify exact geometry.
+
+Customer request:
+"""${req.slice(0, 4000)}"""
+${nRefs ? `${nRefs} reference image(s) attached.\n` : ""}Printer: Bambu ${P[3]}, build volume ${P[0]} x ${P[1]} x ${P[2]} mm, 0.4 mm nozzle, PLA+ or PETG.
+
+${modeText()}
+
+${DESIGN_RULES}
+
+${RECIPE_SPEC}
+
+Reply with only one JSON object: {"recipe": {...}, "assumptions": [...], "conflicts": [...]}.`;
+}
+function recipeRepairPrompt(req, R, problems) {
+  return `Your recipe was built and measured. Fix ONLY these problems and keep everything else identical (same parameter values and features unless a problem names them).
+
+Customer request:
+"""${req.slice(0, 3000)}"""
+
+Problems found by the geometry engine and the measured checks:
+${problems.map(p => "- " + p).join("\n")}
+
+Current recipe:
+${JSON.stringify(R).slice(0, 30000)}
+
+${modeText()}
+
+${RECIPE_SPEC}
+
+Reply with only one JSON object: {"recipe": {...}, "assumptions": [...], "conflicts": [...]}.`;
+}
+function recipeChangePrompt(R, change, scope) {
+  const f = scope && R.features.find(x => x.id === scope), locked = R.params.filter(p => p.locked && p.expr == null);
+  return `Change this parametric recipe as asked. Return the complete updated recipe.
+
+Requested change:
+"""${change.slice(0, 1500)}"""
+${f ? `MODIFY ONLY THE FEATURE "${f.id}" (${f.label}). Every other feature must build exactly the same geometry as now: don't change parameters that other features use; add a new parameter if this feature needs its own value.` : "You may change any feature."}
+${locked.length ? `LOCKED dimensions (approved; never change them): ${locked.map(p => `${p.id} = ${p.value}`).join(", ")}.` : ""}
+Keep the "requirements" list unless the change explicitly alters a requirement. Keep ids stable.
+
+${modeText()}
+
+${RECIPE_SPEC}
+
+Current recipe:
+${JSON.stringify(R).slice(0, 30000)}
+
+Reply with only one JSON object: {"recipe": {...}, "changed": [...], "assumptions": [...], "conflicts": [...]}.`;
+}
+function unwrapRecipe(d) { const R = d && d.recipe && typeof d.recipe === "object" ? d.recipe : d; if (!R || !R.features) throw new UserError("The AI didn't return a recipe. Try again."); return R; }
+// Build what the AI wrote; measure it; send concrete failures back once.
+async function aiRecipe() {
+  const req = $("prompt").value.trim(), st = $("aiRecipeStatus");
+  if (!req) { st.className = "status err"; st.textContent = "Describe the part first."; return; }
+  if (!S.aiOn || !sampleApi) { st.className = "status err"; st.textContent = "AI recipes need Claude, which isn't available in this copy of the app. Ask Claude in chat for a recipe and use Import recipe or Paste a recipe."; return; }
+  $("aiRecipeBtn").disabled = true; st.className = "status"; st.textContent = `Writing the recipe (${designMode()} mode)…`;
+  try {
+    const refs = designMode() === "reference" || S.refs.length ? await refBlobs() : [], opts = { cache: false }; if (refs.length) opts.images = refs;
+    let d = await aiJson(recipePrompt(req, refs.length), opts), R = unwrapRecipe(d), notes = d;
+    const attempt = async R => {
+      const errs = rxValidate(R); if (errs.length) return { problems: errs };
+      const ok = await startRecipe(R, st); if (!ok) return { problems: [st.textContent] };
+      for (let i = 0; i < 200 && !S.base; i++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 300));
+      const c = complianceScore(), fails = c.items.filter(i => !i.pass).map(i => `${i.label}: measured ${i.measured}`);
+      if (S.rxOut && S.rxOut.badEdges) fails.push(rxDefectText(S.rxOut).trim());
+      return { problems: fails, score: c };
+    };
+    let r = await attempt(R);
+    if (r.problems.length) {
+      st.textContent = `First build: ${r.score ? r.score.score + "% compliant" : "didn't build"}. Sending ${r.problems.length} measured problem${r.problems.length === 1 ? "" : "s"} back for one repair…`;
+      const d2 = await aiJson(recipeRepairPrompt(req, R, r.problems), { cache: false }); const R2 = unwrapRecipe(d2), r2 = await attempt(R2);
+      if (!r2.problems.length || (r2.score && (!r.score || r2.score.score >= r.score.score))) { R = R2; r = r2; notes = d2; } else await startRecipe(R, st);
+    }
+    S.spec = { ...S.spec, request: req, aiNotes: { assumptions: aiList(notes.assumptions), conflicts: aiList(notes.conflicts), mode: designMode() } };
+    S.design = { kind: "recipe", d: { assumptions: notes.assumptions, conflicts: notes.conflicts }, req };
+    const sc = r.score ? `${r.score.score}% compliant (${r.score.passed}/${r.score.total} measured checks)` : "built";
+    st.className = r.problems.length ? "status err" : "status ok";
+    st.textContent = `Recipe ${sc}.` + (r.problems.length ? " Still failing: " + r.problems.slice(0, 4).join("; ") + "." : "") + aiNotes(notes) + " Check the sizes in Live dimensions and the score in Preview.";
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = aiError(e); }
+  finally { $("aiRecipeBtn").disabled = false; }
+}
+// AI change to a recipe part, limited to the selected feature and never touching locked dimensions.
+async function aiRecipeChange() {
+  const R = S.spec && S.spec.recipe, ch = $("rcAiText").value.trim(), st = $("rcEdStatus"); if (!R || !ch) return;
+  if (!S.aiOn || !sampleApi) { st.className = "status err"; st.textContent = "AI changes need Claude, which isn't available in this copy. Edit the dimensions above, or ask Claude in chat for an updated recipe and import it."; return; }
+  $("rcAiBtn").disabled = true; st.className = "status"; st.textContent = ED.scope ? `Asking AI to change only "${(R.features.find(f => f.id === ED.scope) || {}).label}"…` : "Asking AI for the change…";
+  try {
+    const before = complianceScore(), d = await aiJson(recipeChangePrompt(R, ch, ED.scope), { cache: false }), N = unwrapRecipe(d);
+    for (const p of N.params) { const o = R.params.find(x => x.id === p.id); if (o && o.locked) p.locked = true; }
+    const errs = rxValidate(N), probs = errs.length ? errs : rxScopeCheck(R, N, ED.scope);
+    if (probs.length) { st.className = "status err"; st.textContent = "AI change refused, nothing changed: " + probs.join("; ") + "."; return; }
+    await rebuildRecipe(N, st); const after = complianceScore();
+    st.className = after.score >= before.score ? "status ok" : "status err";
+    st.textContent = `Changed.${aiNotes(d)} Compliance ${before.score}% → ${after.score}%.` + (after.score < before.score ? " It got worse: undo (↶) or adjust." : "");
+    $("rcAiText").value = ""; renderRecipeEditor();
+  } catch (e) { console.error(e); st.className = "status err"; st.textContent = aiError(e); }
+  finally { $("rcAiBtn").disabled = false; }
+}
+$("aiRecipeBtn").onclick = aiRecipe; $("rcAiBtn").onclick = aiRecipeChange;
+try { const m = localStorage.getItem("omni-mode"); if (m && MODES[m]) $("aiMode").value = m; } catch (e) {}
+$("aiMode").addEventListener("input", () => { try { localStorage.setItem("omni-mode", $("aiMode").value); } catch (e) {} $("aiModeNote").textContent = MODES[designMode()]; });
+$("aiModeNote").textContent = MODES[designMode()];
+
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
 setAI(S.aiOn); calLoad(); calRender();
