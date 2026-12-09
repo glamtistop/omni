@@ -1496,6 +1496,8 @@ async function bodyRaster(spec, X, Y, src, driver) {
   else { await ensureFont($("ltFont").value); drawLettering(g, src.L, cr, "mask"); }
   let F = alphaField(g, gw, gh);
   if (cut) { F = dilate(F, gw, gh, m * R); if (spec.fillHoles && src.type === "text") fillHoles(F, gw, gh); }
+  // the shape before a key ring loop is added: the rim and the print surface follow this, not the loop
+  const F0 = spec.ring !== "none" && !ringInside(spec) && !standStem(spec) ? F.slice() : null;
   if (spec.ring !== "none") {
     // "top-in": the hole is punched inside the shape (no tab sticking out), clear of the raised rim when there is one
     const inside = ringInside(spec), wall = spec.lip ? clamp(+spec.lipW || 3, 0.8, 20) + 1.5 : 2.5;
@@ -1510,7 +1512,7 @@ async function bodyRaster(spec, X, Y, src, driver) {
     }
   }
   const lw = spec.lip ? Math.max(0, +spec.lipW || 0) : 0;
-  const floor = lw > 0 ? fieldToPolys(erode(F, gw, gh, lw * R), gw, gh, R) : null;
+  const floor = lw > 0 ? fieldToPolys(erode(F0 || F, gw, gh, lw * R), gw, gh, R) : null;
   const polys = fieldToPolys(F, gw, gh, R);
   if (!polys.length) throw new UserError("Nothing solid came out. Try a bigger size or a bolder font.");
   if (floor && !floor.length) throw new UserError(`A ${lw} mm lip leaves no flat surface inside it at this size. Make the lip narrower or the part bigger.`);
