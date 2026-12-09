@@ -221,6 +221,7 @@ input[type="color"] { width: 100%; height: 40px; border: 1px solid var(--line); 
 .sw button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 .sw input[type="color"] { width: 38px; height: 32px; padding: 2px; border-radius: 8px; }
 .sw .name { font-size: 13px; color: var(--ink); margin-left: 4px; }
+.sw.mini { gap: 5px; margin-top: 6px; } .sw.mini button { width: 20px; height: 20px; border-width: 1px; }
 .specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; font: 500 13px var(--font-mono); font-variant-numeric: tabular-nums; }
 .specs div { display: grid; gap: 1px; }
 .specs b { font: 600 11px var(--font-body); color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
@@ -688,6 +689,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f" for="pW">Artwork width<span class="unit" data-unit="mm" id="pWu"><input type="number" id="pW" min="1" step="0.5"></span></label>
           <label class="f" for="pH">Artwork height<span class="unit" data-unit="mm" id="pHu"><input type="number" id="pH" min="1" step="0.5"></span></label>
         </div>
+        <div class="btns" aria-label="Resize artwork"><button class="btn small" type="button" data-scale="0.9">Smaller −10%</button><button class="btn small" type="button" data-scale="0.98">−2%</button><button class="btn small" type="button" data-scale="1.02">+2%</button><button class="btn small" type="button" data-scale="1.1">Bigger +10%</button><button class="btn small" type="button" id="pRefit">Fit to surface again</button></div>
         <div class="row">
           <label class="f" for="pOx">Move right<span class="unit" data-unit="mm" id="pOxu"><input type="number" id="pOx" step="0.5" value="0"></span></label>
           <label class="f" for="pOy">Move down<span class="unit" data-unit="mm" id="pOyu"><input type="number" id="pOy" step="0.5" value="0"></span></label>
@@ -5303,6 +5305,20 @@ $("aiBtn").onclick = () => setAI(!S.aiOn);
 $("pH").addEventListener("input", e => { const v0 = u2mm(parseFloat(e.target.value)); if (!(v0 > 0)) return;
   if (!$("pStretch").checked) { if (!S.pl || !(S.pl.h > 0)) return; S.keepW = v0 * S.pl.w / S.pl.h; S.keepH = 0; setMode("keep"); dropSnapRot(); scheduleArt(); return; } // proportional: height sets the width too
   const v = v0; if (getMode() !== "keep" && S.pl) S.keepW = S.pl.w; S.keepH = v; setMode("keep"); scheduleArt(); });
+// one-tap photo resize: scales the artwork (proportions kept, unless stretching is on) around its current size
+document.querySelectorAll("[data-scale]").forEach(b => b.onclick = () => { if (!S.pl || !(S.pl.w > 0)) return; const k = +b.dataset.scale; S.keepW = S.pl.w * k; if ($("pStretch").checked && S.keepH > 0) S.keepH *= k; setMode("keep"); dropSnapRot(); scheduleArt(); });
+$("pRefit").onclick = () => { S.keepW = 0; S.keepH = 0; $("pOx").value = 0; $("pOy").value = 0; setMode(S.artImg && !hasTransparency(S.artImg.src) ? "cover" : "contain"); scheduleArt(); };
+// color swatches (main colors + gold & silver) for background, fade, edge band, text and outline
+const SWATCH_COLORS = ["white", "black", "gray", "silver", "gold", "red", "maroon", "orange", "yellow", "green", "mint", "teal", "blue", "navy", "light blue", "purple", "lavender", "pink", "hot pink", "brown", "beige", "cream"];
+function addSwatches(id, after) {
+  const inp = $(id); if (!inp) return; const row = document.createElement("div"); row.className = "sw mini"; row.setAttribute("aria-label", "Quick colors");
+  for (const n of SWATCH_COLORS) { const c = COLORS[n], b = document.createElement("button"); b.type = "button"; b.style.background = c; b.title = n[0].toUpperCase() + n.slice(1); b.setAttribute("aria-label", b.title); b.onclick = () => { inp.value = c; if (after) after(); inp.dispatchEvent(new Event("input", { bubbles: true })); }; row.appendChild(b); }
+  inp.closest("label").appendChild(row);
+}
+addSwatches("bg1", () => { if ($("bgFill").value !== "ink") { $("bgFill").value = "ink"; $("bgFill").dispatchEvent(new Event("input", { bubbles: true })); } });
+addSwatches("bg2", () => { if (!$("grad").checked) { $("grad").checked = true; $("grad").dispatchEvent(new Event("input", { bubbles: true })); } });
+addSwatches("border", () => { if (!(+$("borderW").value > 0)) $("borderW").value = 2; });
+addSwatches("ltFg"); addSwatches("ltOutline", () => { if (!(+$("ltOutlineW").value > 0)) $("ltOutlineW").value = 0.5; });
 // calibration (saved on this device)
 function shiftTxt(c) { const x = -c.dx, y = -c.dy, f = (v, a, b) => `${Math.abs(v).toFixed(2)} mm ${v >= 0 ? a : b}`; return `moves artwork ${f(x, "right", "left")} and ${f(y, "down", "up")}`; }
 function calInputs() { return { dx: +$("calDx").value || 0, dy: +$("calDy").value || 0, w: +$("calW").value || 100, h: +$("calH").value || 60 }; }
