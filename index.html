@@ -297,7 +297,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
       <div class="btns"><button class="btn primary" id="descBtn">Build it</button></div>
-      <p class="status" id="descParse">Understands shapes (heart, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole, raised edge, filament colors and "quoted text".</p>
+      <p class="status" id="descParse">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole, raised edge, filament colors and "quoted text".</p>
     </div>
     <div class="or">OR</div>
     <div class="upzone" id="upZone" role="button" tabindex="0" aria-label="Upload an image">
@@ -348,6 +348,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       <button class="chip" data-shape="coaster">Coaster with raised edge</button>
       <button class="chip" data-shape="hexagon">Hexagon</button>
       <button class="chip" data-shape="heart">Heart</button>
+      <button class="chip" data-shape="star">Star</button>
+      <button class="chip" data-shape="tree">Christmas tree</button>
       <button class="chip" id="stlBtn">Import STL…</button>
     </div>
     <input type="file" id="stlFile" accept=".stl,model/stl" class="hidden">
@@ -562,6 +564,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
               <option value="oval">Circle / oval</option>
               <option value="hexagon">Hexagon</option>
               <option value="heart">Heart</option>
+              <option value="star">Star</option>
+              <option value="tree">Christmas tree</option>
             </select>
           </label>
           <label class="f" for="mRing">Key ring hole
@@ -891,6 +895,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f" for="bGap">Gap between parts<span class="unit" data-unit="mm"><input type="number" id="bGap" min="2" max="30" step="0.5" value="4"></span></label>
         </div>
         <label class="f" for="bNames">Names (one per line, optional)<textarea id="bNames" rows="3" placeholder="Ava&#10;Liam&#10;Mia"></textarea></label>
+        <div class="btns"><button class="btn small" id="bNumber" type="button">Number them 1 to Quantity</button><label class="f inline" for="bNumFmt">Format<input type="text" id="bNumFmt" value="No. {n} of {total}" aria-label="Number format, {n} is the number and {total} is the quantity"></label></div>
         <div class="row">
           <label class="f" for="bClear">Jig pocket clearance<span class="unit" data-unit="mm"><input type="number" id="bClear" min="0.1" max="1.5" step="0.05" value="0.3"></span></label>
           <label class="f" for="bDepth">Pocket depth<span class="unit" data-unit="mm"><input type="number" id="bDepth" min="0" max="10" step="0.2" value="" placeholder="auto"></span></label>
@@ -1375,8 +1380,18 @@ function shapePath(ctx, shape, b, radius) {
     ctx.bezierCurveTo(x + w * .4, y, x + w * .48, y + h * .08, x + w / 2, y + h * .18); ctx.bezierCurveTo(x + w * .52, y + h * .08, x + w * .6, y, x + w * .71, y);
     ctx.bezierCurveTo(x + w * .84, y, x + w, y + h * .1, x + w, y + h * .3); ctx.bezierCurveTo(x + w, y + h * .52, x + w * .82, y + h * .78, x + w / 2, y + h); ctx.closePath();
   }
+  else if (shape === "star" || shape === "tree") { const P = SHAPE_PTS[shape]; P.forEach((q, i) => i ? ctx.lineTo(x + q[0] * w, y + q[1] * h) : ctx.moveTo(x + q[0] * w, y + q[1] * h)); ctx.closePath(); }
 }
-const INNER = { rect: [0.04, 0.06, 0.96, 0.94], rounded: [0.06, 0.08, 0.94, 0.92], oval: [0.17, 0.17, 0.83, 0.83], hexagon: [0.2, 0.13, 0.8, 0.87], heart: [0.22, 0.17, 0.78, 0.62] };
+// Outline points in a 0–1 box (y down). Star: 5 points, point up, chunky inner radius (0.5) so the tips print solid.
+const SHAPE_PTS = (() => {
+  const raw = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.5 : 1; raw.push([Math.cos(a) * r, Math.sin(a) * r]); }
+  const xs = raw.map(q => q[0]), ys = raw.map(q => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), sw = Math.max(...xs) - x0, sh = Math.max(...ys) - y0;
+  const tree = [[0.5, 0], [0.78, 0.3], [0.66, 0.3], [0.88, 0.58], [0.74, 0.58], [1, 0.86], [0.6, 0.86], [0.6, 1], [0.4, 1], [0.4, 0.86], [0, 0.86], [0.26, 0.58], [0.12, 0.58], [0.34, 0.3], [0.22, 0.3]];
+  return { star: raw.map(q => [(q[0] - x0) / sw, (q[1] - y0) / sh]), tree };
+})();
+// Natural height ÷ width of each fixed outline (used when only one size is given)
+const SHAPE_RATIO = { heart: 72 / 80, oval: 1, hexagon: 0.87, star: 0.951, tree: 80 / 65 };
+const INNER = { rect: [0.04, 0.06, 0.96, 0.94], rounded: [0.06, 0.08, 0.94, 0.92], oval: [0.17, 0.17, 0.83, 0.83], hexagon: [0.2, 0.13, 0.8, 0.87], heart: [0.22, 0.17, 0.78, 0.62], star: [0.33, 0.38, 0.67, 0.72], tree: [0.32, 0.36, 0.68, 0.84] };
 function loopsPath(ctx, loops) { ctx.beginPath(); for (const l of loops) { ctx.moveTo(l[0], l[1]); for (let i = 2; i < l.length; i += 2) ctx.lineTo(l[i], l[i + 1]); ctx.closePath(); } }
 
 /* =========================================================
@@ -2307,6 +2322,8 @@ function footprintPolys(T, clear, mirror) { // top-view outline of the part grow
 }
 const movePolys = (polys, dx, dy) => polys.map(p => { const mv = l => { const o = l.slice(); for (let i = 0; i < o.length; i += 2) { o[i] += dx; o[i + 1] += dy; } return o; }; return { outer: mv(p.outer), holes: p.holes.map(mv) }; });
 function batchNames() { return $("bNames").value.split("\n").map(x => x.trim()).filter(Boolean); }
+// Limited editions: one numbered line per item, e.g. "No. 7 of 50" ({n} = item number, {total} = quantity)
+function numberLines(total, fmt) { const N = clamp(Math.round(+total || 1), 1, 500), f = (fmt || "").includes("{n}") ? fmt : "No. {n} of {total}"; return Array.from({ length: N }, (_, i) => f.replace(/\{n\}/g, String(i + 1)).replace(/\{total\}/g, String(N))); }
 function batchPlan() {
   if (!S.base || !S.surf) return { err: "Make a part first." };
   const sf = S.surf, T = allTris(), b = triBBox(T), bw = b[3] - b[0], bh = b[4] - b[1], bz = b[5] - b[2];
@@ -2370,6 +2387,7 @@ function drawBatchPreview(pl) {
 }
 const batchKey = pl => [pl.T.length, pl.b.join(","), pl.clear, pl.orient].join("|");
 for (const id of ["bQty", "bBed", "bGap", "bNames", "bClear", "bDepth", "bJigW", "bPockets"]) $(id).addEventListener("input", () => { batchSummary(); priceUpdate(); });
+$("bNumber").onclick = () => { $("bNames").value = numberLines($("bQty").value, $("bNumFmt").value).join("\n"); batchSummary(); priceUpdate(); };
 async function batchExport(jigOnly) {
   const st = $("bStatus"); if (draftGuard(st)) return; if (S.exporting) { st.textContent = "An export is already running."; return; }
   const pl = batchPlan(); if (pl.err) { st.className = "status err"; st.textContent = pl.err; return; }
@@ -2505,8 +2523,8 @@ function parseChanges(raw) {
   const pct = t.match(/(\d+(?:\.\d+)?)\s*%\s*(bigger|larger|smaller)/), fac = pct ? (pct[2] === "smaller" ? 1 - pct[1] / 100 : 1 + pct[1] / 100) : has(/\b(twice as big|double the size|double size)\b/) ? 2 : has(/\bhalf the size\b/) ? 0.5 : null;
   if (fac && fac > 0) add(`${fac > 1 ? "bigger" : "smaller"} ×${+fac.toFixed(3)}`, () => { const L = S.lock; setLock(true); setDim("x", +(S.dims.x * fac).toFixed(3)); if (!isStl && !L) setLock(L); }, 3);
   // ---- shape & features (generated parts) ----
-  const shp = t.match(/\b(?:make it|turn it into|change (?:it|the shape) to|shape)\s+(?:a |an |into a )?(heart|circle|round|oval|square|rectangle|rounded rectangle|hexagon)\b/);
-  if (shp && gen) { const v = { heart: "heart", circle: "oval", round: "oval", oval: "oval", square: "rect", rectangle: "rect", "rounded rectangle": "rounded", hexagon: "hexagon" }[shp[1]]; add(`${shp[1]} shape`, async () => { $("mOutline").value = v; specFromControls(); setLock(false); if (shp[1] === "square" || shp[1] === "circle") setDim("y", S.dims.x); setLock(v === "oval" || v === "heart" || v === "hexagon"); }, 1); }
+  const shp = t.match(/\b(?:make it|turn it into|change (?:it|the shape) to|shape)\s+(?:a |an |into a )?(heart|circle|round|oval|square|rectangle|rounded rectangle|hexagon|star|christmas tree|tree)\b/);
+  if (shp && gen) { const v = { heart: "heart", circle: "oval", round: "oval", oval: "oval", square: "rect", rectangle: "rect", "rounded rectangle": "rounded", hexagon: "hexagon", star: "star", "christmas tree": "tree", tree: "tree" }[shp[1]]; add(`${shp[1]} shape`, async () => { $("mOutline").value = v; specFromControls(); setLock(false); if (shp[1] === "square" || shp[1] === "circle") setDim("y", S.dims.x); setLock(["oval", "heart", "hexagon", "star", "tree"].includes(v)); }, 1); }
   if (has(/\b(remove|no|without|take off)\b[^.]*\b(key ?ring|hole|loop)\b/) && gen) add("remove key ring hole", async () => { const old = { ...S.spec }; $("mRing").value = "none"; specFromControls(); await keepBodySize(old, S.spec); }, 2);
   else if ((m = t.match(/\b(add|with|put)\b[^.]*\b(key ?ring|hole|loop)\b(?:[^.]*\b(top left|top right|top|left))?/)) && gen) { const v = (m[3] || "top").replace(" ", "-"); add(`key ring hole ${v.replace("-", " ")}`, async () => { const old = { ...S.spec }; $("mRing").value = v; specFromControls(); await keepBodySize(old, S.spec); }, 2); }
   if (has(/\b(remove|no|without)\b[^.]*\b(lip|raised edge|rim)\b/) && gen) add("no raised edge", () => { $("mLip").checked = false; specFromControls(); }, 2);
@@ -4604,6 +4622,32 @@ const TESTS = [
     const ok = near(d1[0], 100, 0.03) && near(d1[1], 60, 0.03) && near(d2[0], 80, 0.03) && near(d2[1], 72, 0.03) && tMeshOk(r1) && tMeshOk(r2) && tMeshOk(r3);
     return [ok, `rect ${tMeshTxt(r1)} | heart ${tMeshTxt(r2)} | C ${tMeshTxt(r3)}`];
   }],
+  ["Shape · star and Christmas tree outlines (with key ring tab)", async () => {
+    const r1 = await tBuildShape({ shape: "star" }, 75, 71.33, 3.5), r2 = await tBuildShape({ shape: "tree" }, 65, 80, 3.5), r3 = await tBuildShape({ shape: "star", ring: "top" }, 75, 71.33, 3.5);
+    const d1 = tDims(r1.bb), d2 = tDims(r2.bb), d3 = tDims(r3.bb);
+    const ok = near(d1[0], 75, 0.05) && near(d1[1], 71.33, 0.05) && near(d2[0], 65, 0.05) && near(d2[1], 80, 0.05) && r3.r.polys.length === 1 && r3.r.polys[0].holes.length === 1 && r1.r.polys[0].holes.length === 0 && tMeshOk(r1) && tMeshOk(r2) && tMeshOk(r3);
+    return [ok, `star ${tMeshTxt(r1)} | tree ${tMeshTxt(r2)} | star + tab ${tMeshTxt(r3)}`];
+  }],
+  ["Describe it · Christmas items read correctly", async () => {
+    const cases = [
+      ["ornament circle 70 mm diameter 3.5 mm thick raised rim", P => P.product === "ornament" && P.shape === "oval" && P.size === 70 && P.z === 3.5 && P.lip],
+      ["round ornament, 70mm diameter, 1mm raised rim 1.5mm wide", P => P.size === 70 && P.x == null],
+      ["star ornament 75 mm wide 3.5 mm thick", P => P.shape === "star" && P.product === "ornament" && P.x === 75],
+      ["christmas tree ornament 80 mm tall 3.5 mm thick", P => P.shape === "tree" && P.y === 80],
+      ["house plate with 3 square window cutouts 90 mm tall", P => P.shape !== "square"],
+      ["teacher desk sign stand 140 x 45 mm 4 mm thick 20 degrees, 40 mm deep base", P => P.product === "stand" && P.x === 140 && P.y === 45 && P.z === 4 && P.angle === 20],
+      ["rounded keychain 55 x 28 mm 3.5 mm thick", P => P.product === "keychain" && P.shape === "rounded" && P.x === 55 && P.y === 28]
+    ];
+    const bad = cases.filter(([t, f]) => !f(parseDescription(t))).map(c => c[0]);
+    const pl = planFromDescription(parseDescription("star ornament 75 mm wide")), pt = planFromDescription(parseDescription("christmas tree ornament 80 mm tall"));
+    const dimsOk = near(pl.dims.x, 75, 0.01) && near(pl.dims.y, 71.33, 0.05) && pl.lock && near(pt.dims.x, 65, 0.05) && near(pt.dims.y, 80, 0.01);
+    return [!bad.length && dimsOk, bad.length ? "misread: " + bad.join(" | ") : `${cases.length} phrases read right · star ${pl.dims.x} × ${pl.dims.y} · tree ${pt.dims.x} × ${pt.dims.y}`];
+  }],
+  ["Batch · numbered limited edition lines", async () => {
+    const a = numberLines(50, "No. {n} of {total}"), b = numberLines(3, "#{n}"), c = numberLines(2, "");
+    const ok = a.length === 50 && a[0] === "No. 1 of 50" && a[49] === "No. 50 of 50" && b.join() === "#1,#2,#3" && c[1] === "No. 2 of 2";
+    return [ok, `${a[0]} … ${a[49]} · ${b.join(" ")} · blank format → "${c[1]}"`];
+  }],
   ["9 · 200 × 160 mm sign exported at 720 ppi", async () => {
     const sf = { W: 200, H: 160, loops: [[0, 0, 200, 0, 200, 160, 0, 160]], label: "Top face", isTop: true }, G = printGeom(720, 0, NOCAL, sf), sv = svgDims(G);
     let hdr = null, note = "";
@@ -4983,9 +5027,9 @@ $("textBtn").onclick = () => {
 document.querySelectorAll("#shapeStarts [data-shape]").forEach(b => b.onclick = () => {
   const sh = b.dataset.shape; S.artImg = null; S.design = null; $("ltText").value = ""; setFilament(S.filament);
   if (sh === "coaster") { const C = PRODUCTS.coaster; setMode("contain"); startModel(specFromProduct("coaster", { lip: true, lipH: 2, lipW: 3 }), { x: C.x, y: C.y, z: C.z }, true, "x"); return; }
-  const dims = sh === "oval" ? { x: 80, y: 80, z: 4 } : sh === "heart" ? { x: 80, y: 72, z: 4 } : { x: 100, y: 60, z: 5 };
+  const dims = sh === "oval" ? { x: 80, y: 80, z: 4 } : sh === "heart" ? { x: 80, y: 72, z: 4 } : sh === "star" ? { x: 75, y: 71.33, z: 3.5 } : sh === "tree" ? { x: 65, y: 80, z: 3.5 } : { x: 100, y: 60, z: 5 };
   setMode("contain");
-  startModel({ kind: "shape", shape: sh, radius: sh === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: "none", holeD: 4, product: "custom" }, dims, sh === "oval" || sh === "heart", "x");
+  startModel({ kind: "shape", shape: sh, radius: sh === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: "none", holeD: 4, product: "custom" }, dims, ["oval", "heart", "star", "tree"].includes(sh), "x");
 });
 $("stlBtn").onclick = () => $("stlFile").click();
 $("stlFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importStlFile(f); };
@@ -5082,19 +5126,19 @@ const esc = x => String(x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 function parseDescription(raw) {
   const t = " " + raw.toLowerCase().replace(/[“”]/g, '"').replace(/[’]/g, "'") + " ", P = { notes: [] }, has = re => re.test(t);
   const q = raw.match(/["“]([^"”]+)["”]/); if (q) P.text = q[1].trim();
-  P.shape = has(/\bheart/) ? "heart" : has(/\b(circle|circular|round|disc|disk)\b/) ? "oval" : has(/\boval\b/) ? "oval" : has(/\bhex(agon)?\b/) ? "hexagon" : has(/\bsquare\b/) ? "square" : has(/\brounded\b/) ? "rounded" : has(/\b(rectangle|rectangular|rect)\b/) ? "rect" : null;
+  P.shape = has(/\bheart/) ? "heart" : has(/\b(christmas tree|xmas tree|tree)\b/) ? "tree" : has(/\bstar\b/) ? "star" : has(/\b(circle|circular|round|disc|disk)\b/) ? "oval" : has(/\boval\b/) ? "oval" : has(/\bhex(agon)?\b/) ? "hexagon" : has(/\bsquare\b(?!\s+(window|hole|cutout|cut-out|corner))/) ? "square" : has(/\brounded\b/) ? "rounded" : has(/\b(rectangle|rectangular|rect)\b/) ? "rect" : null;
   P.product = has(/\b(wall|door|hanging)\s+(sign|plaque)\b/) ? "hanging" : has(/\b(stand|sign|display|easel|holder|upright|payment|tap to pay|menu|plaque)\b/) ? "stand" : has(/\b(keychain|key chain|keyring|key ring tag)\b/) ? "keychain" : has(/\b(bag tag|luggage tag|backpack tag)\b/) ? "bagtag" : has(/\bornament\b/) ? "ornament" : has(/\bmagnet\b/) ? "magnet" : has(/\b(name ?plate|desk sign|desk name)\b/) ? "nameplate" : has(/\bcoaster/) ? "coaster" : "plate";
   P.nfc = has(/\b(nfc|tap|chip|contactless)\b/); P.nfcMid = has(/\b(nfc|chip)\b[^.]*\bmiddle of the (thickness|depth)\b/); P.nfcWide = has(/\b(nfc|chip)\b[^.]*\bwidest\b/); const nd = t.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:nfc|chip|tag|pocket)/); if (nd) P.nfcD = +nd[1];
   P.ring = ["keychain", "bagtag", "ornament", "hanging"].includes(P.product) || has(/\b(key ?ring|ring hole|hole for)\b/) || /\bwith (a )?hole\b/.test(t); if (has(/\bno hole\b/)) P.ring = false;
   P.lip = P.product === "coaster" || has(/\b(lip|raised edge|raised rim|rim)\b/); if (has(/\bno (lip|rim|raised edge)\b/)) P.lip = false;
   const ang = t.match(/(\d+(?:\.\d+)?)\s*(?:°|deg|degree)/); if (ang) P.angle = +ang[1];
   const U = u => /^(cm)/.test(u) ? 10 : /^(in|inch|inches|")/.test(u) ? 25.4 : 1, num = "(\\d+(?:\\.\\d+)?)", unit = "\\s*(mm|cm|in(?:ch(?:es)?)?\\b|\")";
-  const th = t.match(new RegExp(num + unit + "\\s*(?:thick|thickness|deep|tall base)")); if (th) P.z = +th[1] * U(th[2]);
+  const th = t.match(new RegExp(num + unit + "\\s*(?:thick|thickness|deep(?!\\s+(base|stand|foot))|tall base)")); if (th) P.z = +th[1] * U(th[2]);
   const two = t.match(new RegExp(num + "\\s*(?:mm|cm|in|\")?\\s*[x×by]+\\s*" + num + unit)); if (two) { const k = U(two[3]); P.x = +two[1] * k; P.y = +two[2] * k; }
   if (!two) {
-    const re = new RegExp(num + unit + "\\s*(wide|width|across|tall|high|height|long)?", "g"); let m;
-    while ((m = re.exec(t))) { const v = +m[1] * U(m[2]), after = t.slice(m.index + m[0].length, m.index + m[0].length + 14), before = t.slice(Math.max(0, m.index - 24), m.index); if (/^\s*(nfc|chip|tag|pocket|thick|deep|raised|border|band|outline|margin|lip|hole)/.test(after) || /(raised|letters|lettering|text|outline|border|band|edge|lip|hole|by|move \w+ \w+)\s*$/.test(before) || (th && m.index === th.index)) continue;
-      if (/wide|width|across/.test(m[3] || "")) P.x = v; else if (/tall|high|height|long/.test(m[3] || "")) P.y = v; else if (P.size == null) P.size = v; }
+    const re = new RegExp(num + unit + "\\s*(wide|width|across|diameter|dia\\b|tall|high|height|long)?", "g"); let m;
+    while ((m = re.exec(t))) { const v = +m[1] * U(m[2]), after = t.slice(m.index + m[0].length, m.index + m[0].length + 14), before = t.slice(Math.max(0, m.index - 24), m.index); if (/^\s*(nfc|chip|tag|pocket|thick|deep|raised|border|band|outline|margin|lip|hole)/.test(after) || /(raised|letters|lettering|text|outline|border|band|edge|lip|rim|hole|base|foot|slot|by|move \w+ \w+)\s*$/.test(before) || (th && m.index === th.index)) continue;
+      if (/wide|width|across|diameter|dia/.test(m[3] || "")) { if (/diameter|dia/.test(m[3]) && P.size == null) P.size = v; else P.x = v; } else if (/tall|high|height|long/.test(m[3] || "")) P.y = v; else if (P.size == null) P.size = v; }
   }
   // filament color: a color word that isn't describing the text, background, outline or border
   { const cm = [...t.matchAll(/\b(white|black|gray|grey|red|orange|yellow|green|blue|purple|pink)\b(?!\s+(text|letters|lettering|words|font|name(?!\s*plate)|background|bg|outline|border|edge|band|gradient|to|and))/g)].filter(x => !/(gradient|background|text|from|to)\s*$/.test(t.slice(Math.max(0, x.index - 12), x.index)));
@@ -5104,7 +5148,7 @@ function parseDescription(raw) {
 }
 function planFromDescription(P) {
   const shape = P.shape === "square" ? "rect" : P.shape || (["coaster", "keychain", "ornament"].includes(P.product) ? "oval" : "rounded");
-  const ratio = P.product === "nameplate" && !P.shape ? 35 / 120 : P.product === "bagtag" && !P.shape ? 76 / 55 : { heart: 72 / 80, oval: 1, hexagon: 0.87, rect: P.shape === "square" ? 1 : 0.6, rounded: P.shape === "square" ? 1 : 0.6 }[shape] || 1;
+  const ratio = P.product === "nameplate" && !P.shape ? 35 / 120 : P.product === "bagtag" && !P.shape ? 76 / 55 : { ...SHAPE_RATIO, rect: P.shape === "square" ? 1 : 0.6, rounded: P.shape === "square" ? 1 : 0.6 }[shape] || 1;
   const def = { stand: 100, keychain: 50, coaster: 99.98, plate: 80, hanging: 150, bagtag: 76, ornament: 75, magnet: 60, nameplate: 120 }[P.product];
   let x = P.x, y = P.y;
   if (x == null && y == null) { const L = P.size || def; if (ratio <= 1) { x = L; y = L * ratio; } else { y = L; x = L / ratio; } if (P.product === "coaster" && !P.size && shape === "oval") { x = 99.98; y = 99.99; } }
@@ -5113,13 +5157,13 @@ function planFromDescription(P) {
   const spec = { kind: "shape", shape, radius: shape === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: P.ring ? "top" : "none", holeD: 4, ringDx: 0, ringDy: 0, lip: !!P.lip, lipH: 2, lipW: 3, product: P.product === "coaster" ? "coaster" : "custom" };
   if (P.nfc) spec.nfc = { on: true, d: P.nfcD || 26, h: 1.2, cover: 1.6, layer: 0.2, dx: 0, dy: 0, pos: P.nfcWide ? "auto" : "center", zmode: P.nfcMid ? "middle" : "top" };
   if (P.product === "stand") spec.stand = { on: true, angle: P.angle != null ? P.angle : 10, d: 40, h: 14, w: 0, slot: 9, clear: 0.35 };
-  return { spec, dims: { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }, lock: shape === "oval" || shape === "heart" || shape === "hexagon" };
+  return { spec, dims: { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }, lock: ["oval", "heart", "hexagon", "star", "tree"].includes(shape) };
 }
 function describeSummary(P, plan) {
   const sp = plan.spec, d = plan.dims, bits = [];
-  if (S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand") bits.push(`${P.product} shaped like your image`); else bits.push({ heart: "heart", oval: "circle", hexagon: "hexagon", rect: P.shape === "square" ? "square" : "rectangle", rounded: "rounded rectangle" }[sp.shape] + " " + { stand: "stand (part + base)", keychain: "keychain", coaster: "coaster", plate: "plate", hanging: "hanging sign", bagtag: "bag tag", ornament: "ornament", magnet: "magnet", nameplate: "name plate" }[P.product]);
+  if (S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand") bits.push(`${P.product} shaped like your image`); else bits.push({ heart: "heart", oval: "circle", hexagon: "hexagon", star: "star", tree: "Christmas tree", rect: P.shape === "square" ? "square" : "rectangle", rounded: "rounded rectangle" }[sp.shape] + " " + { stand: "stand (part + base)", keychain: "keychain", coaster: "coaster", plate: "plate", hanging: "hanging sign", bagtag: "bag tag", ornament: "ornament", magnet: "magnet", nameplate: "name plate" }[P.product]);
   const imgOutline = S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand";
-  bits.push((imgOutline ? `${n1(Math.max(d.x, d.y))} mm across (height follows your image) × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring !== "none" ? " + key ring tab" : "") + (standStem(sp) ? " + stem for the slot" : ""));
+  bits.push((imgOutline ? (P.y && !P.x ? `${n1(P.y)} mm tall (width follows your image)` : P.x && !P.y ? `${n1(P.x)} mm wide (height follows your image)` : `${n1(Math.max(d.x, d.y))} mm across (height follows your image)`) + ` × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring !== "none" ? " + key ring tab" : "") + (standStem(sp) ? " + stem for the slot" : ""));
   if (sp.nfc) bits.push(`hidden ${sp.nfc.d} mm NFC pocket`); if (sp.lip) bits.push("2 mm raised edge"); if (sp.stand) bits.push(`base leaning back ${sp.stand.angle}°`);
   if (P.color) bits.push(P.color[0].toLowerCase() + " filament"); if (P.text) bits.push(`text "${P.text}"`);
   return bits;
@@ -5141,6 +5185,8 @@ $("descBtn").onclick = async () => {
     if (!P.shape && P.product !== "coaster" && P.product !== "stand") { // no shape named: the part follows the image's outline
       const asp = S.artImg.h / S.artImg.w; plan.spec.kind = "cutout"; plan.spec.margin = 0; plan.spec.fillHoles = true; plan.lock = true;
       if (!(P.x || P.y)) { const L = P.size || { keychain: 55, plate: 80 }[P.product] || 60; if (asp <= 1) { plan.dims.x = L; plan.dims.y = +(L * asp).toFixed(2); } else { plan.dims.y = L; plan.dims.x = +(L / asp).toFixed(2); } }
+      else if (P.y && !P.x) { plan.dims.y = +P.y.toFixed(2); plan.dims.x = +(P.y / asp).toFixed(2); } // "60 mm tall": the height is what was asked for
+      else if (P.x && !P.y) { plan.dims.x = +P.x.toFixed(2); plan.dims.y = +(P.x * asp).toFixed(2); }
       plan.spec.descName = (S.artImg.label || "image") + " " + P.product;
     }
   }
