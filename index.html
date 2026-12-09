@@ -2511,7 +2511,7 @@ function parseChanges(raw) {
   let m = t.match(new RegExp("\\b(text|letters|lettering|words|wording|font)\\s+(?:in\\s+|color\\s+|colour\\s+|to\\s+)?" + COLOR_RE)) || t.match(new RegExp(COLOR_RE + "\\s+(text|letters|lettering|words|wording|font|name(?!\\s*plate))\\b"));
   if (m) { const c = /^(text|letters|lettering|words|wording|font|name)$/.test(m[1]) ? m[2] : m[1]; add(`${c} text`, () => { $("ltFg").value = colorHex(c); }, 6); }
   if (has(/\b(no|remove|without)\s+(text\s+)?outline\b/)) add("no text outline", () => { $("ltOutlineW").value = 0; }, 6);
-  else if ((m = t.match(new RegExp(COLOR_RE + "\\s+outline\\b")))) add(`${m[1]} text outline`, () => { $("ltOutline").value = colorHex(m[1]); if (!(+$("ltOutlineW").value > 0)) $("ltOutlineW").value = 0.5; }, 6);
+  else if ((m = t.match(new RegExp(COLOR_RE + "\\s+outline\\b")))) { const oc = m[1]; add(`${oc} text outline`, () => { $("ltOutline").value = colorHex(oc); if (!(+$("ltOutlineW").value > 0)) $("ltOutlineW").value = 0.5; }, 6); }
   if ((m = t.match(new RegExp("\\braised\\s+(?:text|lettering|letters|name|words)(?:\\s+(?:by\\s+)?" + num + "\\s*mm)?")))) { const v = m[1] ? +m[1] : 0.6; add(`raised lettering ${v} mm`, () => { $("fRaise").value = v; }, 6); }
   if (has(/\b(flat|not raised|unraised)\s+(text|lettering|letters)\b/)) add("flat lettering", () => { $("fRaise").value = 0; }, 6);
   // ---- size ----
@@ -5123,6 +5123,12 @@ for (const id of ["nfcOn", "nfcAuto", "nfcD", "nfcH", "nfcCover", "nfcTopL", "nf
    Describe it (no credits): plain-language → parametric part
    ========================================================= */
 const esc = x => String(x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// A new part from Describe it starts from the default look, so the last part's background, border and text colors don't carry over
+function resetDesignStyle() {
+  for (const id of ["ltFg", "ltOutline", "ltOutlineW", "bg1", "bg2", "border", "borderW"]) { const el = $(id); if (el) el.value = el.defaultValue; }
+  for (const id of ["bgFill"]) { const el = $(id); if (!el) continue; const d = [...el.options].find(o => o.defaultSelected); el.value = d ? d.value : el.options[0] && el.options[0].value; }
+  const g = $("grad"); if (g) g.checked = g.defaultChecked;
+}
 function parseDescription(raw) {
   const t = " " + raw.toLowerCase().replace(/[“”]/g, '"').replace(/[’]/g, "'") + " ", P = { notes: [] }, has = re => re.test(t);
   const q = raw.match(/["“]([^"”]+)["”]/); if (q) P.text = q[1].trim();
@@ -5178,6 +5184,7 @@ $("descText").addEventListener("input", () => {
 $("descBtn").onclick = async () => {
   const v = $("descText").value.trim(); if (!v) { $("descParse").textContent = "Describe the part first, e.g. heart shape NFC payment stand, 100 mm."; return; }
   const P = parseDescription(v), plan = planFromDescription(P);
+  resetDesignStyle();
   const ref = S.refs[0] || null; S.design = null; S.snap = null; S.artImg = null; $("ltText").value = P.text || ""; if (P.text) $("ltPos").value = ref ? "bottom" : "middle";
   if (ref) {
     try { const im = await fileToImage(ref.file), src = toCanvas(im, 2400); S.artImg = prepareArt(src, "auto", 18, null, ref.file.name.replace(/\.[^.]+$/, ""), im.naturalWidth); }
