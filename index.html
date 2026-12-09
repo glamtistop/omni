@@ -297,7 +297,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
       <div class="btns"><button class="btn primary" id="descBtn">Build it</button></div>
-      <p class="status" id="descParse">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole, raised edge, filament colors and "quoted text".</p>
+      <p class="status" id="descParse">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole (or "hole inside" for no tab), raised edge, filament colors and "quoted text".</p>
     </div>
     <div class="or">OR</div>
     <div class="upzone" id="upZone" role="button" tabindex="0" aria-label="Upload an image">
@@ -569,7 +569,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
             </select>
           </label>
           <label class="f" for="mRing">Key ring hole
-            <select id="mRing"><option value="none">None</option><option value="top">Top</option><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="left">Left</option></select>
+            <select id="mRing"><option value="none">None</option><option value="top">Top</option><option value="top-in">Top · hole inside, no tab</option><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="left">Left</option></select>
           </label>
         </div>
         <div class="row">
@@ -1303,6 +1303,18 @@ function placeRing(F, w, h, pos, holePx, gapPx) {
   for (let t = Math.hypot(w, h); t >= 0; t -= 0.5) { const x = Math.round(cx + dx * t), y = Math.round(cy + dy * t); if (x >= 0 && y >= 0 && x < w && y < h && F[y * w + x] >= 0.5) { hx = x; hy = y; break; } }
   return { x: hx + dx * (holePx + gapPx), y: hy + dy * (holePx + gapPx) };
 }
+const ringInside = sp => !!sp && typeof sp.ring === "string" && /-in$/.test(sp.ring);
+// In a narrow tip (a star point), move the hole toward the middle of the shape until solid plastic surrounds it
+function slideHoleIn(F, w, h, c, needPx) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (F[y * w + x] >= 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return; const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, L = Math.hypot(mx - c.x, my - c.y) || 1, ux = (mx - c.x) / L, uy = (my - c.y) / L;
+  const solid = (px, py) => { for (let k = 0; k < 64; k++) { const a = k * Math.PI / 32, x = Math.round(px + Math.cos(a) * needPx), y = Math.round(py + Math.sin(a) * needPx); if (x < 0 || y < 0 || x >= w || y >= h || F[y * w + x] < 0.5) return false; } return true; };
+  for (let t = 0; t < L; t += 0.5) { const px = c.x + ux * t, py = c.y + uy * t; if (solid(px, py)) { c.x = px; c.y = py; return; } }
+}
+function punchHole(F, w, h, c, holePx) {
+  const xa = Math.max(0, Math.floor(c.x - holePx - 2)), xb = Math.min(w - 1, Math.ceil(c.x + holePx + 2)), ya = Math.max(0, Math.floor(c.y - holePx - 2)), yb = Math.min(h - 1, Math.ceil(c.y + holePx + 2));
+  for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) { const i = y * w + x; F[i] = Math.min(F[i], 1 - clamp(holePx - Math.hypot(x - c.x, y - c.y) + 0.5, 0, 1)); }
+}
 function stampRing(F, w, h, c, outerPx, holePx) {
   const xa = Math.max(0, Math.floor(c.x - outerPx - 2)), xb = Math.min(w - 1, Math.ceil(c.x + outerPx + 2)), ya = Math.max(0, Math.floor(c.y - outerPx - 2)), yb = Math.min(h - 1, Math.ceil(c.y + outerPx + 2));
   for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) { const i = y * w + x, d = Math.hypot(x - c.x, y - c.y); F[i] = Math.max(F[i], clamp(outerPx - d + 0.5, 0, 1)); F[i] = Math.min(F[i], 1 - clamp(holePx - d + 0.5, 0, 1)); }
@@ -1484,7 +1496,12 @@ async function bodyRaster(spec, X, Y, src, driver) {
   else { await ensureFont($("ltFont").value); drawLettering(g, src.L, cr, "mask"); }
   let F = alphaField(g, gw, gh);
   if (cut) { F = dilate(F, gw, gh, m * R); if (spec.fillHoles && src.type === "text") fillHoles(F, gw, gh); }
-  if (spec.ring !== "none") { const c = placeRing(F, gw, gh, spec.ring, holeR * R, 0.9 * R); if (c) { c.x += (spec.ringDx || 0) * R; c.y -= (spec.ringDy || 0) * R; stampRing(F, gw, gh, c, outerR * R, holeR * R); } }
+  if (spec.ring !== "none") {
+    // "top-in": the hole is punched inside the shape (no tab sticking out), clear of the raised rim when there is one
+    const inside = ringInside(spec), wall = spec.lip ? clamp(+spec.lipW || 3, 0.8, 20) + 1.5 : 2.5;
+    const c = placeRing(F, gw, gh, spec.ring.replace(/-in$/, ""), holeR * R, inside ? -(wall + 2 * holeR) * R : 0.9 * R);
+    if (c) { c.x += (spec.ringDx || 0) * R; c.y -= (spec.ringDy || 0) * R; if (inside) { slideHoleIn(F, gw, gh, c, (holeR + Math.min(wall, 2)) * R); punchHole(F, gw, gh, c, holeR * R); } else stampRing(F, gw, gh, c, outerR * R, holeR * R); }
+  }
   if (stem) { // flat-bottomed stem under a heart / circle / outline so it sits in the stand's slot
     let yb = -1; for (let y = gh - 1; y >= 0 && yb < 0; y--) for (let x = 0; x < gw; x++) if (F[y * gw + x] >= 0.5) { yb = y; break; }
     const cxp = (box.x + W / 2) * R, sw = clamp(W * 0.3, 15, 40) * R, y0 = yb - stem.up * R, y1 = yb + stem.down * R;
@@ -2525,8 +2542,9 @@ function parseChanges(raw) {
   // ---- shape & features (generated parts) ----
   const shp = t.match(/\b(?:make it|turn it into|change (?:it|the shape) to|shape)\s+(?:a |an |into a )?(heart|circle|round|oval|square|rectangle|rounded rectangle|hexagon|star|christmas tree|tree)\b/);
   if (shp && gen) { const v = { heart: "heart", circle: "oval", round: "oval", oval: "oval", square: "rect", rectangle: "rect", "rounded rectangle": "rounded", hexagon: "hexagon", star: "star", "christmas tree": "tree", tree: "tree" }[shp[1]]; add(`${shp[1]} shape`, async () => { $("mOutline").value = v; specFromControls(); setLock(false); if (shp[1] === "square" || shp[1] === "circle") setDim("y", S.dims.x); setLock(["oval", "heart", "hexagon", "star", "tree"].includes(v)); }, 1); }
-  if (has(/\b(remove|no|without|take off)\b[^.]*\b(key ?ring|hole|loop)\b/) && gen) add("remove key ring hole", async () => { const old = { ...S.spec }; $("mRing").value = "none"; specFromControls(); await keepBodySize(old, S.spec); }, 2);
-  else if ((m = t.match(/\b(add|with|put)\b[^.]*\b(key ?ring|hole|loop)\b(?:[^.]*\b(top left|top right|top|left))?/)) && gen) { const v = (m[3] || "top").replace(" ", "-"); add(`key ring hole ${v.replace("-", " ")}`, async () => { const old = { ...S.spec }; $("mRing").value = v; specFromControls(); await keepBodySize(old, S.spec); }, 2); }
+  const holeIn = has(/\b(hole inside|inside hole|no tab|without (a )?tab)\b/);
+  if (!holeIn && has(/\b(remove|no|without|take off)\b[^.]*\b(key ?ring|hole|loop)\b/) && gen) add("remove key ring hole", async () => { const old = { ...S.spec }; $("mRing").value = "none"; specFromControls(); await keepBodySize(old, S.spec); }, 2);
+  else if (((m = t.match(/\b(add|with|put)\b[^.]*\b(key ?ring|hole|loop)\b(?:[^.]*\b(top left|top right|top|left))?/)) || (holeIn && (m = [0, 0, 0, "top"]))) && gen) { const v = holeIn ? "top-in" : (m[3] || "top").replace(" ", "-"); add(holeIn ? "hole inside, no tab" : `key ring hole ${v.replace("-", " ")}`, async () => { const old = { ...S.spec }; $("mRing").value = v; specFromControls(); await keepBodySize(old, S.spec); }, 2); }
   if (has(/\b(remove|no|without)\b[^.]*\b(lip|raised edge|rim)\b/) && gen) add("no raised edge", () => { $("mLip").checked = false; specFromControls(); }, 2);
   else if (has(/\b(add|with|give it)\b[^.]*\b(lip|raised edge|rim)\b/) && gen) add("2 mm raised edge", () => { $("mLip").checked = true; specFromControls(); }, 2);
   const nfcD = t.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:nfc|chip)/);
@@ -4628,6 +4646,13 @@ const TESTS = [
     const ok = near(d1[0], 75, 0.05) && near(d1[1], 71.33, 0.05) && near(d2[0], 65, 0.05) && near(d2[1], 80, 0.05) && r3.r.polys.length === 1 && r3.r.polys[0].holes.length === 1 && r1.r.polys[0].holes.length === 0 && tMeshOk(r1) && tMeshOk(r2) && tMeshOk(r3);
     return [ok, `star ${tMeshTxt(r1)} | tree ${tMeshTxt(r2)} | star + tab ${tMeshTxt(r3)}`];
   }],
+  ["Shape · hole inside the shape, no tab (circle with rim, star tip)", async () => {
+    const c1 = await tBuildShape({ shape: "oval", ring: "top-in", lip: true, lipH: 2, lipW: 3 }, 75, 75, 3), c2 = await tBuildShape({ shape: "star", ring: "top-in" }, 80, 76.08, 3);
+    const d1 = tDims(c1.bb), d2 = tDims(c2.bb), h1 = c1.r.polys.reduce((a, p) => a + p.holes.length, 0), h2 = c2.r.polys.reduce((a, p) => a + p.holes.length, 0);
+    const P = parseDescription('white circle ornament 75 mm diameter 3 mm thick raised rim hole inside "Ava"'), pl = planFromDescription(P);
+    const ok = near(d1[0], 75, 0.05) && near(d1[1], 75, 0.05) && near(d2[1], 76.08, 0.05) && h1 === 1 && h2 === 1 && tMeshOk(c1) && tMeshOk(c2) && pl.spec.ring === "top-in";
+    return [ok, `circle + rim ${tMeshTxt(c1)}, ${h1} hole | star ${tMeshTxt(c2)}, ${h2} hole | prompt → ${pl.spec.ring}`];
+  }],
   ["Describe it · Christmas items read correctly", async () => {
     const cases = [
       ["ornament circle 70 mm diameter 3.5 mm thick raised rim", P => P.product === "ornament" && P.shape === "oval" && P.size === 70 && P.z === 3.5 && P.lip],
@@ -5135,7 +5160,8 @@ function parseDescription(raw) {
   P.shape = has(/\bheart/) ? "heart" : has(/\b(christmas tree|xmas tree|tree)\b/) ? "tree" : has(/\bstar\b/) ? "star" : has(/\b(circle|circular|round|disc|disk)\b/) ? "oval" : has(/\boval\b/) ? "oval" : has(/\bhex(agon)?\b/) ? "hexagon" : has(/\bsquare\b(?!\s+(window|hole|cutout|cut-out|corner))/) ? "square" : has(/\brounded\b/) ? "rounded" : has(/\b(rectangle|rectangular|rect)\b/) ? "rect" : null;
   P.product = has(/\b(wall|door|hanging)\s+(sign|plaque)\b/) ? "hanging" : has(/\b(stand|sign|display|easel|holder|upright|payment|tap to pay|menu|plaque)\b/) ? "stand" : has(/\b(keychain|key chain|keyring|key ring tag)\b/) ? "keychain" : has(/\b(bag tag|luggage tag|backpack tag)\b/) ? "bagtag" : has(/\bornament\b/) ? "ornament" : has(/\bmagnet\b/) ? "magnet" : has(/\b(name ?plate|desk sign|desk name)\b/) ? "nameplate" : has(/\bcoaster/) ? "coaster" : "plate";
   P.nfc = has(/\b(nfc|tap|chip|contactless)\b/); P.nfcMid = has(/\b(nfc|chip)\b[^.]*\bmiddle of the (thickness|depth)\b/); P.nfcWide = has(/\b(nfc|chip)\b[^.]*\bwidest\b/); const nd = t.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:nfc|chip|tag|pocket)/); if (nd) P.nfcD = +nd[1];
-  P.ring = ["keychain", "bagtag", "ornament", "hanging"].includes(P.product) || has(/\b(key ?ring|ring hole|hole for)\b/) || /\bwith (a )?hole\b/.test(t); if (has(/\bno hole\b/)) P.ring = false;
+  P.ringIn = has(/\b(hole inside|inside hole|no tab|without (a )?tab|hole in the (shape|circle|ornament|part|body))\b/);
+  P.ring = P.ringIn || ["keychain", "bagtag", "ornament", "hanging"].includes(P.product) || has(/\b(key ?ring|ring hole|hole for)\b/) || /\bwith (a )?hole\b/.test(t); if (has(/\bno hole\b/)) P.ring = false;
   P.lip = P.product === "coaster" || has(/\b(lip|raised edge|raised rim|rim)\b/); if (has(/\bno (lip|rim|raised edge)\b/)) P.lip = false;
   const ang = t.match(/(\d+(?:\.\d+)?)\s*(?:°|deg|degree)/); if (ang) P.angle = +ang[1];
   const U = u => /^(cm)/.test(u) ? 10 : /^(in|inch|inches|")/.test(u) ? 25.4 : 1, num = "(\\d+(?:\\.\\d+)?)", unit = "\\s*(mm|cm|in(?:ch(?:es)?)?\\b|\")";
@@ -5160,7 +5186,7 @@ function planFromDescription(P) {
   if (x == null && y == null) { const L = P.size || def; if (ratio <= 1) { x = L; y = L * ratio; } else { y = L; x = L / ratio; } if (P.product === "coaster" && !P.size && shape === "oval") { x = 99.98; y = 99.99; } }
   else if (x == null) x = y / ratio; else if (y == null) y = x * ratio;
   const z = P.z || { stand: 4, keychain: 4, coaster: 6, plate: 4, hanging: 4, bagtag: 3.5, ornament: 3, magnet: 3, nameplate: 4 }[P.product];
-  const spec = { kind: "shape", shape, radius: shape === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: P.ring ? "top" : "none", holeD: 4, ringDx: 0, ringDy: 0, lip: !!P.lip, lipH: 2, lipW: 3, product: P.product === "coaster" ? "coaster" : "custom" };
+  const spec = { kind: "shape", shape, radius: shape === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: P.ring ? (P.ringIn ? "top-in" : "top") : "none", holeD: 4, ringDx: 0, ringDy: 0, lip: !!P.lip, lipH: 2, lipW: 3, product: P.product === "coaster" ? "coaster" : "custom" };
   if (P.nfc) spec.nfc = { on: true, d: P.nfcD || 26, h: 1.2, cover: 1.6, layer: 0.2, dx: 0, dy: 0, pos: P.nfcWide ? "auto" : "center", zmode: P.nfcMid ? "middle" : "top" };
   if (P.product === "stand") spec.stand = { on: true, angle: P.angle != null ? P.angle : 10, d: 40, h: 14, w: 0, slot: 9, clear: 0.35 };
   return { spec, dims: { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }, lock: ["oval", "heart", "hexagon", "star", "tree"].includes(shape) };
@@ -5169,7 +5195,7 @@ function describeSummary(P, plan) {
   const sp = plan.spec, d = plan.dims, bits = [];
   if (S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand") bits.push(`${P.product} shaped like your image`); else bits.push({ heart: "heart", oval: "circle", hexagon: "hexagon", star: "star", tree: "Christmas tree", rect: P.shape === "square" ? "square" : "rectangle", rounded: "rounded rectangle" }[sp.shape] + " " + { stand: "stand (part + base)", keychain: "keychain", coaster: "coaster", plate: "plate", hanging: "hanging sign", bagtag: "bag tag", ornament: "ornament", magnet: "magnet", nameplate: "name plate" }[P.product]);
   const imgOutline = S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand";
-  bits.push((imgOutline ? (P.y && !P.x ? `${n1(P.y)} mm tall (width follows your image)` : P.x && !P.y ? `${n1(P.x)} mm wide (height follows your image)` : `${n1(Math.max(d.x, d.y))} mm across (height follows your image)`) + ` × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring !== "none" ? " + key ring tab" : "") + (standStem(sp) ? " + stem for the slot" : ""));
+  bits.push((imgOutline ? (P.y && !P.x ? `${n1(P.y)} mm tall (width follows your image)` : P.x && !P.y ? `${n1(P.x)} mm wide (height follows your image)` : `${n1(Math.max(d.x, d.y))} mm across (height follows your image)`) + ` × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring === "none" ? "" : ringInside(sp) ? " + hole inside (no tab)" : " + key ring tab") + (standStem(sp) ? " + stem for the slot" : ""));
   if (sp.nfc) bits.push(`hidden ${sp.nfc.d} mm NFC pocket`); if (sp.lip) bits.push("2 mm raised edge"); if (sp.stand) bits.push(`base leaning back ${sp.stand.angle}°`);
   if (P.color) bits.push(P.color[0].toLowerCase() + " filament"); if (P.text) bits.push(`text "${P.text}"`);
   return bits;
