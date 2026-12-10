@@ -240,7 +240,7 @@ body.dragging #dropOv { display: flex; }
 #measLbl { position: absolute; transform: translate(-50%, -130%); pointer-events: none; background: #7fd0ff; color: #08151a; border-color: #7fd0ff; z-index: 5; white-space: nowrap; }
 #bPreview { width: 100%; height: auto; border-radius: 10px; background: #0d1618; border: 1px solid var(--line); }
 #prOut { margin-top: 6px; } #prOut .big { font-size: 20px; color: var(--accent); }
-.mvcard { margin-top: 22px; display: grid; gap: 10px; } .mvrow { display: flex; flex-wrap: wrap; gap: 10px; }
+.mvcard { margin-top: 22px; display: grid; gap: 10px; } .pmrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .pmrow img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; } .pmsw { display: inline-flex; align-items: center; gap: 6px; margin: 2px 10px 2px 0; font-size: 13px; } .pmsw i { width: 16px; height: 16px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,.15); } .rxextras { display: grid; gap: 10px; } .rxextras .uvp { border: 1px solid rgba(0,0,0,.12); border-radius: 10px; padding: 10px; display: grid; gap: 6px; } .rxextras pre { white-space: pre-wrap; margin: 0; font: 13px/1.4 ui-monospace, Menlo, monospace; } .mvrow { display: flex; flex-wrap: wrap; gap: 10px; }
 .mvitem { position: relative; display: grid; gap: 4px; width: 112px; } .mvitem img { width: 112px; height: 84px; object-fit: contain; background: #0d1618; border-radius: 8px; border: 1px solid var(--line); }
 .mvitem select { font-size: 13px; } .mvitem button { position: absolute; top: 2px; right: 2px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; }
 .mcgrid { display: grid; grid-template-columns: auto auto auto auto; gap: 2px 10px; font-size: 12px; } .mcgrid span { color: var(--muted); } #mcOut .checks { margin: 6px 0 0; font-size: 12px; }
@@ -363,6 +363,29 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <input type="file" id="rcFile" accept=".json,application/json" class="hidden">
     <details class="help"><summary>Paste a recipe</summary><textarea id="rcPaste" rows="6" placeholder='{"recipe":1,"name":"…","params":[…],"features":[…]}' style="width:100%"></textarea><div class="btns"><button class="btn small" id="rcPasteGo">Build pasted recipe</button></div></details>
     <p class="status" id="rcStatus"></p>
+    <div class="rxextras hidden" id="rcExtras"></div>
+  </section>
+  <section class="mvcard" id="matchCard">
+    <h2 class="sec">Match a photo · exact prompt · no credits in this app</h2>
+    <p class="note">Add a reference photo and say what it is, its real size and any names. The app reads the photo's colors and proportions on your device and writes a complete build prompt. Send it to Claude chat with the photo, then paste Claude's reply into <b>Paste a recipe</b> above: the app builds the exact STL and lists the Omni print prompts, filament colors and assembly steps.</p>
+    <div class="btns"><button class="btn" id="pmPick">Add reference photo</button></div>
+    <input type="file" id="pmFile" accept="image/*" class="hidden">
+    <div class="pmrow" id="pmRow"></div>
+    <label class="f" for="pmDesc">What is it? Parts, sizes, what changes from the photo
+      <textarea id="pmDesc" rows="3" placeholder="e.g. Mini cake keepsake box with lift-off lid, about 2.75 in wide and 2 in tall, socket in the lid for a removable LED candle 12 mm wide, flat nameplate on the front, pearl trim glued on"></textarea>
+    </label>
+    <div class="row">
+      <label class="f" for="pmW">Real width<span class="unit" data-unit="mm"><input type="number" id="pmW" min="0" step="0.1" placeholder="from text"></span></label>
+      <label class="f" for="pmH">Real height<span class="unit" data-unit="mm"><input type="number" id="pmH" min="0" step="0.1" placeholder="from text"></span></label>
+      <label class="f" for="pmQty">Quantity<input type="number" id="pmQty" min="1" step="1" value="1"></label>
+    </div>
+    <label class="f" for="pmNames">Names or text to print, one per line (optional)
+      <textarea id="pmNames" rows="2" placeholder="Grandma&#10;Auntie&#10;Mom"></textarea>
+    </label>
+    <label class="f" for="pmMode">How closely to follow the photo<select id="pmMode"><option value="reference">Reference accuracy · copy the photo</option><option value="strict">Strict · only what I wrote</option><option value="creative">Creative · fill gaps with style</option></select></label>
+    <div class="btns"><button class="btn primary" id="pmMake">Write the prompt</button><button class="btn" id="pmCopy" disabled>Copy prompt</button><button class="btn" id="pmShare" disabled>Share prompt + photo</button></div>
+    <p class="status" id="pmStatus"></p>
+    <textarea id="pmOut" rows="8" readonly class="hidden" aria-label="Generated prompt" style="width:100%"></textarea>
   </section>
   <section class="aicard ai">
     <h2 class="sec" style="margin:0">AI assist <span class="credit">Uses Claude credits</span></h2>
@@ -5889,6 +5912,52 @@ const RECIPES = {
       { id: "nosupport", label: "No supports: overhangs only as short bridges (≤ 30 mm)", check: "overhang", maxBridge: 30 }
     ]
   },
+  "cake-keepsake-box": {
+    recipe: 1, name: "Mini cake keepsake box · base + lid", units: "mm", printer: "x1",
+    brief: "Round mini cake box, 72 mm wide, 42 mm base, lift-off lid 16 mm with a 6 mm inner lip and 0.25 mm fit, socket in the lid for a removable LED candle (12 mm), flat front pad with a 0.8 mm pocket for a 45 x 14 mm UV-printed nameplate. Lid prints top-down beside the base.",
+    params: [
+      { id: "D", label: "Cake diameter", value: 72, min: 40, max: 120, step: 0.5, group: "Overall" },
+      { id: "Hb", label: "Base height", value: 42, min: 20, max: 100, step: 0.5, group: "Overall" },
+      { id: "Hl", label: "Lid height", value: 16, min: 8, max: 40, step: 0.5, group: "Overall" },
+      { id: "wall", label: "Wall thickness", value: 2.4, min: 1.2, max: 5, step: 0.1, group: "Structure" },
+      { id: "floor", label: "Floor and lid top", value: 2.4, min: 1.2, max: 5, step: 0.1, group: "Structure" },
+      { id: "lipH", label: "Lid lip depth", value: 6, min: 3, max: 15, step: 0.5, group: "Fit" },
+      { id: "lipT", label: "Lid lip thickness", value: 1.6, min: 1.2, max: 3, step: 0.1, group: "Fit" },
+      { id: "clr", label: "Fit clearance per side", value: 0.25, min: 0.1, max: 0.6, step: 0.05, group: "Fit" },
+      { id: "cd", label: "LED candle base diameter (measure the client's candle)", value: 12, min: 4, max: 40, step: 0.1, group: "Candle" },
+      { id: "sock", label: "Candle socket depth", value: 12, min: 4, max: 30, step: 0.5, group: "Candle" },
+      { id: "plW", label: "Nameplate width", value: 45, min: 20, max: 70, step: 0.5, group: "Nameplate" },
+      { id: "plH", label: "Nameplate height", value: 14, min: 6, max: 30, step: 0.5, group: "Nameplate" },
+      { id: "pkt", label: "Nameplate pocket depth", value: 0.8, min: 0.4, max: 2, step: 0.1, group: "Nameplate" },
+      { id: "plZ", label: "Nameplate centre height", value: 22, min: 8, max: 80, step: 0.5, group: "Nameplate" },
+      { id: "gap", label: "Gap between base and lid", value: 10, min: 4, max: 40, step: 1, group: "Layout" },
+      { id: "R", label: "Radius", expr: "D/2" },
+      { id: "pp", label: "Pad stands proud", expr: "0.6" },
+      { id: "pw", label: "Pad width", expr: "plW + 3 + 2*clr" },
+      { id: "ph", label: "Pad height", expr: "plH + 3 + 2*clr" },
+      { id: "sag", label: "Curve behind the pad", expr: "R - sqrt(R*R - (pw/2)*(pw/2))" },
+      { id: "cx", label: "Base centre x", expr: "R" },
+      { id: "cy", label: "Base and lid centre y", expr: "pp + R" },
+      { id: "lx", label: "Lid centre x", expr: "D + gap + R" },
+      { id: "lipR", label: "Lip outer radius", expr: "R - wall - clr" },
+      { id: "sr", label: "Socket radius", expr: "cd/2 + clr" }
+    ],
+    features: [
+      { id: "base_body", label: "Base cake body", op: "add", shape: { type: "cylinder", r: "R", h: "Hb", at: ["cx", "cy", 0] } },
+      { id: "name_pad", label: "Flat nameplate pad", op: "add", shape: { type: "roundBox", size: ["pw", "pp + sag + wall", "ph"], r: 1.5, at: ["cx - pw/2", 0, "plZ - ph/2"] } },
+      { id: "base_cavity", label: "Inside of the box", op: "cut", shape: { type: "cylinder", r: "R - wall", h: "Hb", at: ["cx", "cy", "floor"] } },
+      { id: "name_pocket", label: "Nameplate pocket", op: "cut", shape: { type: "box", size: ["plW + 2*clr", "pkt + 1", "plH + 2*clr"], at: ["cx - plW/2 - clr", -1, "plZ - plH/2 - clr"] } },
+      { id: "lid_body", label: "Lid (printed top-down)", op: "add", shape: { type: "cylinder", r: "R", h: "Hl", at: ["lx", "cy", 0] }, minus: [{ type: "cylinder", r: "lipR - lipT", h: "Hl", at: ["lx", "cy", "floor"] }] },
+      { id: "lid_lip", label: "Lid inner lip", op: "add", shape: { type: "cylinder", r: "lipR", h: "lipH + 0.2", at: ["lx", "cy", "Hl - 0.2"] }, minus: [{ type: "cylinder", r: "lipR - lipT", h: "lipH + 2", at: ["lx", "cy", "Hl - 1"] }] },
+      { id: "candle_boss", label: "Candle socket boss", op: "add", shape: { type: "cylinder", r: "sr + 2", h: "sock + 1.2 - floor + 0.2", at: ["lx", "cy", "floor - 0.2"] } },
+      { id: "candle_socket", label: "Candle socket", op: "cut", shape: { type: "cylinder", r: "sr", h: "sock + 1", at: ["lx", "cy", -1] } }
+    ],
+    requirements: [
+      { id: "h", label: "Base height 42 mm", check: "size", axis: "z", value: 42, tol: 0.05 },
+      { id: "y", label: "Diameter 72 mm plus 0.6 mm pad", check: "size", axis: "y", value: 72.6, tol: 0.05 },
+      { id: "x", label: "Base and lid side by side, 154 mm", check: "size", axis: "x", value: 154, tol: 0.05 }
+    ]
+  },
   "rounded-tray": {
     recipe: 1, name: "Rounded vanity tray", units: "mm", printer: "x1",
     brief: "Simple rounded tray with a raised rim.",
@@ -5919,7 +5988,7 @@ function rxToStl(out, R) {
 function rxDefectText(out) { return out.badEdges ? ` ⚠ ${out.badEdges} edges near (${out.badAt.join(", ")}) mm are shared by more or fewer than two faces: two features touch exactly there. Make them overlap by about 0.2 mm.` : ""; }
 function rxClone(R) { return JSON.parse(JSON.stringify(R)); }
 async function startRecipe(R, st) {
-  st = st || $("rcStatus"); const errs = rxValidate(R);
+  st = st || $("rcStatus"); showRecipeExtras(null); const errs = rxValidate(R);
   if (errs.length) { st.className = "status err"; st.textContent = "This recipe can't be built: " + errs.join(" "); return false; }
   st.className = "status"; st.textContent = "Building from the recipe…";
   try {
@@ -5948,7 +6017,117 @@ $("rcTpl").innerHTML = Object.entries(RECIPES).map(([k, r]) => `<option value="$
 $("rcBuild").onclick = () => startRecipe(RECIPES[$("rcTpl").value]);
 $("rcImport").onclick = () => $("rcFile").click();
 $("rcFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { await startRecipe(JSON.parse(await f.text())); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That file isn't a valid recipe (JSON): " + err.message; } };
-$("rcPasteGo").onclick = async () => { try { await startRecipe(JSON.parse($("rcPaste").value)); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That text isn't valid recipe JSON: " + err.message; } };
+$("rcPasteGo").onclick = async () => {
+  let d; try { d = parseReplyJson($("rcPaste").value); } catch (err) { $("rcStatus").className = "status err"; $("rcStatus").textContent = "That text isn't valid recipe JSON: " + err.message; return; }
+  const R = d && d.recipe && typeof d.recipe === "object" ? d.recipe : d;
+  const ok = await startRecipe(R); showRecipeExtras(ok ? d : null);
+};
+// Accepts Claude's whole reply: finds the JSON object even with ```json fences or a sentence around it.
+function parseReplyJson(txt) {
+  txt = String(txt || "").trim(); try { return JSON.parse(txt); } catch (e) {}
+  const f = txt.match(/```(?:json)?\s*([\s\S]*?)```/i); if (f) { try { return JSON.parse(f[1]); } catch (e) {} }
+  const a = txt.indexOf("{"), b = txt.lastIndexOf("}"); if (a >= 0 && b > a) return JSON.parse(txt.slice(a, b + 1));
+  return JSON.parse(txt);
+}
+// UV print prompts, filament colors, assembly steps and notes that came with a pasted reply.
+function showRecipeExtras(d) {
+  const box = $("rcExtras"); box.innerHTML = ""; box.classList.add("hidden"); if (!d || typeof d !== "object") return;
+  const list = (v) => Array.isArray(v) ? v : [], uv = list(d.uvArt), fil = list(d.filaments), asm = list(d.assembly).filter(x => typeof x === "string"), asu = list(d.assumptions).filter(x => typeof x === "string"), con = list(d.conflicts).filter(x => typeof x === "string");
+  if (!uv.length && !fil.length && !asm.length && !asu.length && !con.length) return;
+  let h = "";
+  if (fil.length) h += `<div><b>Filament per part</b><br>${fil.map(f => `<span class="pmsw"><i style="background:${/^#[0-9a-f]{6}$/i.test(f.hex || "") ? f.hex : "#ccc"}"></i>${esc(f.part || "")}: ${esc(f.color || "")}${f.hex ? " " + esc(f.hex) : ""}</span>`).join("")}</div>`;
+  uv.forEach((u, i) => {
+    const sz = Array.isArray(u.size_mm) ? u.size_mm.map(Number).filter(Number.isFinite) : [];
+    h += `<div class="uvp"><b>Omni print ${i + 1}: ${esc(u.part || "")}${u.face ? " · " + esc(u.face) : ""}${sz.length === 2 ? ` · ${sz[0]} × ${sz[1]} mm` : ""}</b>${u.settings ? `<span class="note">${esc(u.settings)}</span>` : ""}<pre>${esc(u.prompt || "")}</pre><div class="btns"><button class="btn small" data-uvcopy="${i}">Copy prompt</button></div></div>`;
+  });
+  if (asm.length) h += `<div><b>Assembly</b><ol>${asm.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>`;
+  if (asu.length) h += `<div><b>Assumed</b> (check these)<ul>${asu.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  if (con.length) h += `<div><b>Couldn't be met</b><ul>${con.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  box.innerHTML = h; box.classList.remove("hidden");
+  box.querySelectorAll("[data-uvcopy]").forEach(b => b.onclick = async () => { const u = uv[+b.dataset.uvcopy]; try { await navigator.clipboard.writeText(u.prompt || ""); b.textContent = "Copied ✓"; } catch (e) { b.textContent = "Couldn't copy"; } setTimeout(() => b.textContent = "Copy prompt", 1800); });
+}
+/* =========================================================
+   Match a photo: reads the reference photo on the device (object proportions + main colors) and writes a
+   complete prompt for Claude chat. The reply is a recipe (exact STL, built here) plus Omni print prompts.
+   No Claude request is made by the app.
+   ========================================================= */
+const PM = { img: null, file: null, read: null, prompt: "" };
+const PM_COLORS = [["white","#f5f5f2"],["ivory","#efe6d2"],["cream","#f3e7c9"],["champagne","#e3cfa4"],["gold","#c9a24b"],["antique gold","#a8874a"],["beige","#d9c3a0"],["tan","#c19a6b"],["brown","#6b4a2b"],["blush pink","#e9b8b0"],["dusty rose","#c98f8f"],["pink","#f39bc1"],["hot pink","#e8457c"],["red","#c8102e"],["burgundy","#7a1f2b"],["coral","#f27b6b"],["peach","#f6c3a1"],["orange","#f07c1b"],["yellow","#f5c400"],["butter yellow","#f4e3a1"],["sage green","#a7b394"],["olive","#7d7f4a"],["mint","#bfe3cf"],["green","#2e8b3d"],["teal","#2b8a8a"],["sky blue","#9fc9ec"],["blue","#1f5fbf"],["navy","#1f2d4f"],["lavender","#c3b1dc"],["purple","#6b3fa0"],["silver","#c0c2c5"],["gray","#8a8d91"],["charcoal","#3a3b3e"],["black","#1d1d1f"]];
+function pmRgb(hx) { const n = parseInt(hx.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function pmHex(c) { return "#" + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join(""); }
+function pmNear(c, table) { let best = table[0], bd = 1e9; for (const t of table) { const r = pmRgb(t[1]), d = (r[0] - c[0]) ** 2 * 0.3 + (r[1] - c[1]) ** 2 * 0.59 + (r[2] - c[2]) ** 2 * 0.11; if (d < bd) { bd = d; best = t; } } return best[0]; }
+// Object box against the background (the border colour), then the main colours of the object (k-means).
+function pmAnalyze(img) {
+  const N = 160, k = N / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height), w = Math.max(8, Math.round((img.naturalWidth || img.width) * k)), h = Math.max(8, Math.round((img.naturalHeight || img.height) * k));
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const ctx = c.getContext("2d", { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data, px = i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]];
+  const border = []; for (let x = 0; x < w; x++) { border.push(px(x), px((h - 1) * w + x)); } for (let y = 0; y < h; y++) { border.push(px(y * w), px(y * w + w - 1)); }
+  const med = j => { const a = border.map(p => p[j]).sort((p, q) => p - q); return a[a.length >> 1]; }, bg = [med(0), med(1), med(2)], bgA = med(3);
+  const fg = new Uint8Array(w * h); let x0 = w, y0 = h, x1 = -1, y1 = -1, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = px(y * w + x), on = bgA < 128 ? p[3] > 128 : p[3] > 128 && Math.hypot(p[0] - bg[0], p[1] - bg[1], p[2] - bg[2]) > 38; if (on) { fg[y * w + x] = 1; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  const useAll = n < w * h * 0.03 || n > w * h * 0.97; // no clear background: read the whole photo
+  if (useAll) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+  const S0 = []; for (let i = 0; i < w * h; i++) if ((useAll || fg[i]) && d[i * 4 + 3] > 128) S0.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+  const K = Math.min(6, Math.max(1, S0.length)); let C = []; for (let j = 0; j < K; j++) C.push(S0[Math.floor((j + 0.5) * S0.length / K)].slice());
+  const lab = new Uint8Array(S0.length);
+  for (let it = 0; it < 12; it++) { const sum = C.map(() => [0, 0, 0, 0]); S0.forEach((p, i) => { let b = 0, bd = 1e9; C.forEach((q, j) => { const dd = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (dd < bd) { bd = dd; b = j; } }); lab[i] = b; const s = sum[b]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; }); C = C.map((q, j) => sum[j][3] ? [sum[j][0] / sum[j][3], sum[j][1] / sum[j][3], sum[j][2] / sum[j][3]] : q); }
+  const cnt = C.map(() => 0); lab.forEach(j => cnt[j]++);
+  const colors = C.map((q, j) => ({ hex: pmHex(q), name: pmNear(q, PM_COLORS), filament: pmNear(q, FILAMENTS), pct: Math.round(100 * cnt[j] / Math.max(1, S0.length)) })).filter(x => x.pct >= 4).sort((a, b) => b.pct - a.pct);
+  return { aspect: (x1 - x0 + 1) / (y1 - y0 + 1), framed: !useAll, bg: pmHex(bg), colors };
+}
+function pmRender() {
+  const r = PM.read, row = $("pmRow"); row.innerHTML = "";
+  if (!PM.img) return;
+  const im = document.createElement("img"); im.src = PM.img.src; im.alt = "Reference photo"; row.appendChild(im);
+  if (r) { const dv = document.createElement("div"); dv.innerHTML = `<div class="note">Object is about ${r.aspect.toFixed(2)} : 1 (wide : tall)${r.framed ? "" : " · busy background, read the whole photo"}</div>` + r.colors.map(c => `<span class="pmsw"><i style="background:${c.hex}"></i>${esc(c.name)} ${c.hex} · ${c.pct}%</span>`).join(""); row.appendChild(dv); }
+}
+$("pmPick").onclick = () => $("pmFile").click();
+$("pmFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return; const st = $("pmStatus");
+  try { PM.img = await fileToImage(f); PM.file = f; PM.read = pmAnalyze(PM.img); pmRender(); st.className = "status ok"; st.textContent = "Photo read. Describe the object, then tap Write the prompt."; }
+  catch (err) { console.error(err); st.className = "status err"; st.textContent = "That photo couldn't be read. Try a JPG or PNG."; }
+};
+function pmPrompt() {
+  const desc = $("pmDesc").value.trim(), names = $("pmNames").value.split("\n").map(x => x.trim()).filter(Boolean), qty = Math.max(1, Math.round(+$("pmQty").value || 1));
+  const W = +$("pmW").value, H = +$("pmH").value, mode = $("pmMode").value, P = PRINTERS[$("printer").value] || PRINTERS.x1, r = PM.read;
+  const sizes = [W > 0 ? `width ${W} mm (${(W / IN).toFixed(2)} in)` : "", H > 0 ? `height ${H} mm (${(H / IN).toFixed(2)} in)` : ""].filter(Boolean).join(", ");
+  return `You are a precision CAD engineer and product designer for a 3D print + UV print shop. Turn the attached reference photo${desc ? " and the request below" : ""} into exact build instructions.
+
+PRODUCTION
+- 3D parts: Bambu ${P[3]}, build volume ${P[0]} x ${P[1]} x ${P[2]} mm, 0.4 mm nozzle, PLA+ or PETG.
+- Artwork: xTool Omni dual-head UV printer. It prints on FLAT, upward-facing surfaces only (CMYK + white; the second head may be gloss varnish). It cannot print sharp detail on curved or vertical faces, so any artwork or text that sits on a curved face needs a flat pad or a separate flat plate that is UV-printed flat and then glued on.
+- Things that are not printable as geometry (pearls, gems, ribbon, LED candles, magnets) are bought and glued on: give the part a seat or socket for them and list them in "assembly".
+
+REQUEST
+"""${(desc || "Reproduce the object in the photo.").slice(0, 4000)}"""
+${sizes ? `Real size: ${sizes}. These numbers override anything read from the photo.\n` : "No size was given: choose a realistic size, make it an editable parameter and say so in \"assumptions\".\n"}Quantity: ${qty}.${names.length ? `\nNames / text to print (one artwork each, exact spelling): ${names.map(n => `"${n}"`).join(", ")}.` : ""}
+${r ? `Measured from the photo on the device: the object is about ${r.aspect.toFixed(2)} : 1 (width : height)${r.framed ? "" : " (busy background, approximate)"}. Main colours: ${r.colors.map(c => `${c.name} ${c.hex} (${c.pct}%)`).join(", ")}.` : "No photo was analysed on the device; read proportions and colours from the attached image."}
+
+${MODES[mode] || MODES.reference}
+
+${RECIPE_SPEC}
+- Separate pieces (base, lid, plates) are allowed when the object has them: lay them side by side with a 10 mm gap, each in its best print orientation (a lid usually top-down), and say so in "assembly". Fits between parts use an editable clearance parameter (0.25 mm per side for a lift-off lid).
+- Name the parameters the shop is most likely to change in plain words (diameter, height, candle diameter, plate size).
+
+UV ARTWORK
+For every flat face that gets printed, write one "uvArt" entry. "prompt" must be complete on its own: exact canvas size in mm and pixels at 300 DPI, transparent background, layout, fonts (name a real free font, e.g. Great Vibes or Pinyon Script for script), colours as hex, line weights in mm, and what must NOT be added. If there are several names, give one entry per name with the name filled in. Say in "settings" whether to use white underbase and varnish.
+
+Reply with ONLY one JSON object, no other text:
+{"recipe": {...}, "uvArt": [{"part": "...", "face": "...", "size_mm": [w, h], "settings": "...", "prompt": "..."}], "filaments": [{"part": "...", "color": "...", "hex": "#rrggbb"}], "assembly": ["..."], "assumptions": ["..."], "conflicts": ["..."]}`;
+}
+$("pmMake").onclick = () => {
+  const st = $("pmStatus");
+  if (!PM.img && !$("pmDesc").value.trim()) { st.className = "status err"; st.textContent = "Add a reference photo or describe the object first."; return; }
+  PM.prompt = pmPrompt(); $("pmOut").value = PM.prompt; $("pmOut").classList.remove("hidden"); $("pmCopy").disabled = false; $("pmShare").disabled = false;
+  st.className = "status ok"; st.textContent = "Prompt ready. Copy or share it to Claude chat" + (PM.img ? " and attach the same photo" : "") + ". Paste Claude's whole reply into Paste a recipe above.";
+};
+$("pmCopy").onclick = async () => { const b = $("pmCopy"); try { await navigator.clipboard.writeText(PM.prompt); b.textContent = "Copied ✓"; } catch (e) { $("pmOut").select(); b.textContent = "Select and copy"; } setTimeout(() => b.textContent = "Copy prompt", 1800); };
+$("pmShare").onclick = async () => {
+  const st = $("pmStatus"), data = { text: PM.prompt };
+  if (PM.file && navigator.canShare && navigator.canShare({ files: [PM.file] })) data.files = [PM.file];
+  if (!navigator.share) { $("pmCopy").click(); st.textContent = "Sharing isn't available in this browser, so the prompt was copied instead."; return; }
+  try { await navigator.share(data); } catch (e) { if (e && e.name !== "AbortError") { st.className = "status err"; st.textContent = "Couldn't share: " + e.message; } }
+};
 async function exportRecipe() { const R = S.spec && S.spec.recipe; if (!R) return; await saveFile(`${slug(R.name || "recipe")}_recipe_${stampNow()}.json`, new TextEncoder().encode(JSON.stringify(R, null, 2))); }
 /* Live dimension editor, dimension locks and modify-only-selected-feature (recipe parts). */
 const ED = { timer: null, scope: "" };
