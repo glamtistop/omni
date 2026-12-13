@@ -915,7 +915,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       </section>
       <section class="card c" id="batchCard">
         <h3>③ Batch Production Studio + UV jig</h3>
-        <p class="note">Make 25–100+ of this part at once. Leave the list empty for identical items, or put one name per line to personalize the lettering on each.</p>
+        <p class="note">Make 25–100+ of this part at once. Leave the list empty for identical items, or put one name per line to personalize the lettering on each. Quantity always sets how many you make.</p>
         <div class="row">
           <label class="f" for="bQty">Quantity<input type="number" id="bQty" min="1" max="500" step="1" value="25" inputmode="numeric"></label>
           <label class="f" for="bBed">Omni bed<select id="bBed"><option value="std">Standard 330 × 122 mm</option><option value="large">Large 330 × 420 mm</option></select></label>
@@ -2387,13 +2387,14 @@ function batchPlan() {
   if (!S.base || !S.surf) return { err: "Make a part first." };
   const sf = S.surf, T = allTris(), b = triBBox(T), bw = b[3] - b[0], bh = b[4] - b[1], bz = b[5] - b[2];
   const orient = sf.isProj || sf.n[2] > 0.99 ? "top" : sf.n[2] < -0.99 ? "bottom" : null;
-  const names = batchNames(), qty = names.length || clamp(Math.round(+$("bQty").value || 1), 1, 500);
+  // the Quantity box always decides how many; names fill the first items (extra names are left out)
+  const allNames = batchNames(), qty = clamp(Math.round(+$("bQty").value || 1), 1, 500), names = allNames.slice(0, qty);
   const clear = clamp(+$("bClear").value || 0.3, 0.1, 1.5), gap = clamp(+$("bGap").value || 4, 2, 30), edge = 10;
   const bed = OMNI_BED[$("bBed").value] || OMNI_BED.std, P = PRINTERS[$("printer").value];
   let maxW = Math.min(bed[0], P[0]) - 4, maxH = Math.min(bed[1], P[1]) - 4; if (+$("bJigW").value > 0) maxW = Math.min(maxW, +$("bJigW").value);
   const fw = bw + 2 * clear, fh = bh + 2 * clear; let cols = Math.floor((maxW - 2 * edge + gap) / (fw + gap)); const rowsMax = Math.floor((maxH - 2 * edge + gap) / (fh + gap));
   const pm = 5, pg = 5, pc = Math.floor((P[0] - 2 * pm + pg) / (bw + pg)), prr = Math.floor((P[1] - 2 * pm + pg) / (bh + pg)), perPlate = Math.max(0, pc * prr);
-  const plan = { sf, T, b, bw, bh, bz, orient, names, qty, clear, gap, edge, bed, P, pm, pg, pc, prr, perPlate, plates: perPlate ? Math.ceil(qty / perPlate) : 0 };
+  const plan = { sf, T, b, bw, bh, bz, orient, names, allNames, qty, clear, gap, edge, bed, P, pm, pg, pc, prr, perPlate, plates: perPlate ? Math.ceil(qty / perPlate) : 0 };
   if (!perPlate) plan.err = `One part (${n1(bw)} × ${n1(bh)} mm) doesn't fit the ${P[3]} plate.`;
   if (!orient) { plan.jigErr = `Jigs hold parts printed on their top or bottom face. The ${sf.label.toLowerCase()} is selected, so use single print images for this part.`; return plan; }
   if (cols < 1 || rowsMax < 1) { plan.jigErr = `The part (${n1(fw)} × ${n1(fh)} mm with clearance) is too big for a jig on the ${bed === OMNI_BED.std ? "standard" : "large"} Omni bed. Try the large bed.`; return plan; }
@@ -2428,6 +2429,8 @@ function batchSummary() {
   const pl = batchPlan(); S.batchPlan = pl; const bits = [];
   if (pl.err) { el.className = "status err"; el.textContent = pl.err; drawBatchPreview(null); jigSlotUI(pl); return; }
   bits.push(`<b>${pl.qty}</b> item${pl.qty === 1 ? "" : "s"}${pl.names.length ? " (personalized)" : ""}`);
+  if (pl.allNames.length > pl.qty) bits.push(`using the first ${pl.qty} of your ${pl.allNames.length} names`);
+  else if (pl.names.length && pl.names.length < pl.qty) bits.push(`only ${pl.names.length} names for ${pl.qty} items, so items ${pl.names.length + 1}–${pl.qty} have no name`);
   bits.push(`Bambu ${pl.P[3]}: ${pl.perPlate} per plate → <b>${pl.plates}</b> plate${pl.plates === 1 ? "" : "s"}`);
   if (pl.jigErr) bits.push(esc(pl.jigErr));
   else bits.push((pl.jigNote ? esc(pl.jigNote) + " " : "") + `Jig ${n1(pl.jigW)} × ${n1(pl.jigH)} × ${pl.jigT} mm with <b>${pl.cells}</b> slot${pl.cells === 1 ? "" : "s"} (${pl.cols} × ${pl.rows}${pl.cols * pl.rows > pl.cells ? `, ${pl.cols * pl.rows - pl.cells} spot left empty` : ""}, ${n1(pl.pd)} mm deep) → <b>${pl.sheets}</b> Omni run${pl.sheets === 1 ? "" : "s"}` + (pl.qty % pl.cells ? ` (last run ${pl.qty % pl.cells})` : "") + (pl.names.length ? "" : `; identical items, so ${pl.qty % pl.cells && pl.sheets > 1 ? "2 sheet images are" : "1 sheet image is"} reused`));
@@ -2461,6 +2464,9 @@ $("bSlotChips").addEventListener("click", e => {
   batchSummary(); priceUpdate();
 });
 for (const id of ["bQty", "bBed", "bGap", "bNames", "bClear", "bDepth", "bJigW", "bPockets"]) $(id).addEventListener("input", () => { batchSummary(); priceUpdate(); });
+$("bNames").addEventListener("input", () => { const n = batchNames().length; if (n) { $("bQty").value = Math.min(n, 500); batchSummary(); priceUpdate(); } });
+$("bQty").addEventListener("change", () => { const nm = batchNames(), q = clamp(Math.round(+$("bQty").value || 1), 1, 500);
+  if (nm.length && nm.length !== q && nm.join("\n") === numberLines(nm.length, $("bNumFmt").value).join("\n")) { $("bNames").value = numberLines(q, $("bNumFmt").value).join("\n"); batchSummary(); priceUpdate(); } });
 $("bNumber").onclick = () => { $("bNames").value = numberLines($("bQty").value, $("bNumFmt").value).join("\n"); batchSummary(); priceUpdate(); };
 async function batchExport(jigOnly) {
   const st = $("bStatus"); if (draftGuard(st)) return; if (S.exporting) { st.textContent = "An export is already running."; return; }
