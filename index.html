@@ -2450,15 +2450,15 @@ function drawBatchPreview(pl) {
   const c = $("bPreview"); if (!pl || pl.jigErr || pl.err) { c.classList.add("hidden"); return; }
   c.classList.remove("hidden"); const W = 640, k = (W - 20) / pl.jigW, H = Math.round(pl.jigH * k + 20); c.width = W; c.height = H;
   const g = c.getContext("2d"); g.clearRect(0, 0, W, H); g.save(); g.translate(10, 10);
-  g.fillStyle = "#2a3d40"; g.fillRect(0, 0, pl.jigW * k, pl.jigH * k);
+  g.fillStyle = "#2a3d40"; if (pl.frame) { g.beginPath(); g.moveTo(4 * k, 0); g.lineTo(pl.jigW * k, 0); g.lineTo(pl.jigW * k, pl.jigH * k); g.lineTo(0, pl.jigH * k); g.lineTo(0, 4 * k); g.closePath(); g.fill(); } else g.fillRect(0, 0, pl.jigW * k, pl.jigH * k);
   const foot = S.batchFoot && S.batchFoot.key === batchKey(pl) ? S.batchFoot.foot : (S.batchFoot = { key: batchKey(pl), foot: footprintPolys(pl.T, pl.clear, pl.orient === "bottom") }).foot;
   for (let i = 0; i < pl.cells; i++) {
     const { ox, oy } = cellOrigin(pl, i); g.beginPath();
     for (const p of foot) for (const l of [p.outer, ...p.holes]) { for (let j = 0; j < l.length; j += 2) { const X = (l[j] + ox) * k, Y = (pl.jigH - (l[j + 1] + oy)) * k; j ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.closePath(); }
     g.fillStyle = i < pl.qty ? "#0d1618" : "#1a2a2d"; g.fill("evenodd"); g.strokeStyle = "#c8f26d"; g.lineWidth = 1; g.stroke();
-    const at = itemOnSheet(pl, i); g.fillStyle = "#c8f26d"; g.font = "600 12px system-ui"; g.fillText(String(i + 1), (at.x + 1.5) * k, (at.y + 5) * k);
   }
-  g.fillStyle = "#c8f26d"; g.beginPath(); g.moveTo(3 * k, 3 * k); g.lineTo(9 * k, 3 * k); g.lineTo(3 * k, 9 * k); g.closePath(); g.fill(); g.restore();
+  if (!pl.frame) { g.fillStyle = "#c8f26d"; g.beginPath(); g.moveTo(3 * k, 3 * k); g.lineTo(9 * k, 3 * k); g.lineTo(3 * k, 9 * k); g.closePath(); g.fill(); }
+  g.restore();
 }
 const batchKey = pl => [pl.T.length, pl.b.join(","), pl.clear, pl.orient].join("|");
 // Jig slot picker: chips set the slot count; the jig button names the jig it will make
