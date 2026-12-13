@@ -216,6 +216,8 @@ input[type="color"] { width: 100%; height: 40px; border: 1px solid var(--line); 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: var(--panel2); color: var(--ink); border-radius: 999px; padding: 7px 12px; font: 600 13px var(--font-body); cursor: pointer; }
 .chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.jigslots { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 6px 0; } .jigslots .f { max-width: 120px; margin: 0; } .jigslots .chips { padding-bottom: 2px; }
 .sw { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sw button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
 .sw button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
@@ -925,7 +927,20 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f" for="bClear">Jig pocket clearance<span class="unit" data-unit="mm"><input type="number" id="bClear" min="0.1" max="1.5" step="0.05" value="0.3"></span></label>
           <label class="f" for="bDepth">Pocket depth<span class="unit" data-unit="mm"><input type="number" id="bDepth" min="0" max="10" step="0.2" value="" placeholder="auto"></span></label>
           <label class="f" for="bJigW">Jig max width<span class="unit" data-unit="mm"><input type="number" id="bJigW" min="0" max="400" step="1" value="" placeholder="auto"></span></label>
-          <label class="f" for="bPockets">Pockets per jig<input type="number" id="bPockets" min="0" max="500" step="1" value="" placeholder="auto" inputmode="numeric" title="Leave on auto to match your quantity (up to what fits the bed)"></label>
+        </div>
+        <div class="jigslots">
+          <label class="f" for="bPockets">Jig slots<input type="number" id="bPockets" min="0" max="500" step="1" value="" placeholder="auto" inputmode="numeric" title="How many parts the jig holds. Auto matches your quantity, up to what fits the bed."></label>
+          <div class="chips" id="bSlotChips" role="group" aria-label="Quick jig slot count">
+            <button class="chip" type="button" data-slots="">Auto</button>
+            <button class="chip" type="button" data-slots="1">1</button>
+            <button class="chip" type="button" data-slots="2">2</button>
+            <button class="chip" type="button" data-slots="4">4</button>
+            <button class="chip" type="button" data-slots="6">6</button>
+            <button class="chip" type="button" data-slots="8">8</button>
+            <button class="chip" type="button" data-slots="10">10</button>
+            <button class="chip" type="button" data-slots="12">12</button>
+            <button class="chip" type="button" data-slots="max">Max</button>
+          </div>
         </div>
         <p class="status" id="bSummary"></p>
         <canvas id="bPreview" class="hidden" aria-label="Jig and sheet layout preview"></canvas>
@@ -935,7 +950,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <button class="btn" id="bJig">Jig STL only</button>
         </div>
         <p class="status" id="bStatus"></p>
-        <p class="note">Print the jig once on the Bambu and keep it. Put it on the Omni bed, drop a part into each pocket, import a sheet image at exactly the jig size (rotation 0°) and line it up with the jig using Pixel-Scan. Every pocket gets its own item. The ◤ notch marks the jig's top-left corner.</p>
+        <p class="note">Print the jig once on the Bambu and keep it. Put it on the Omni bed, drop a part into each pocket, import a sheet image at exactly the jig size (rotation 0°) and line it up with the jig using Pixel-Scan. Pick the number of jig slots above (e.g. 6) and press the jig button to get a jig with exactly that many. Every slot gets its own item. The ◤ notch marks the jig's top-left corner.</p>
       </section>
       <section class="card c" id="priceCard">
         <h3>④ Instant production pricing</h3>
@@ -2384,8 +2399,12 @@ function batchPlan() {
   if (cols < 1 || rowsMax < 1) { plan.jigErr = `The part (${n1(fw)} × ${n1(fh)} mm with clearance) is too big for a jig on the ${bed === OMNI_BED.std ? "standard" : "large"} Omni bed. Try the large bed.`; return plan; }
   const maxCells = cols * rowsMax, askP = Math.round(+$("bPockets").value || 0);
   const cells = askP > 0 ? Math.min(askP, maxCells) : Math.min(qty, maxCells); // auto = one pocket per item, up to what fits
-  const rows = Math.ceil(cells / cols); cols = Math.ceil(cells / rows); // smallest, most even grid for that many pockets
-  if (askP > maxCells) plan.jigNote = `Only ${maxCells} pockets fit on this bed, so the jig has ${maxCells}.`;
+  // grid for exactly that many slots: fewest empty spots, then fewest rows (wide jigs suit the Omni bed)
+  let rows = Math.ceil(cells / cols), best = Infinity;
+  for (let r = 1; r <= rowsMax; r++) { const c = Math.ceil(cells / r), waste = c * r - cells; if (c <= cols && waste < best) { best = waste; rows = r; } }
+  cols = Math.ceil(cells / rows);
+  plan.maxCells = maxCells; plan.askP = askP;
+  if (askP > maxCells) plan.jigNote = `Only ${maxCells} slots fit on this bed, so the jig has ${maxCells}.`;
   const jigW = 2 * edge + cols * fw + (cols - 1) * gap, jigH = 2 * edge + rows * fh + (rows - 1) * gap;
   const pd = +$("bDepth").value > 0 ? clamp(+$("bDepth").value, 0.4, Math.max(0.4, bz)) : clamp(bz * 0.5, 1, 3);
   Object.assign(plan, { cols, rows, cells, jigW, jigH, fw, fh, pd, jigT: +(pd + 1.6).toFixed(2), sheets: Math.ceil(qty / cells) });
@@ -2405,14 +2424,14 @@ function buildJig(pl) {
   return { tris: new Float32Array(out), foot };
 }
 function batchSummary() {
-  const el = $("bSummary"); if (!S.base || !S.surf) { el.textContent = ""; return; }
+  const el = $("bSummary"); if (!S.base || !S.surf) { el.textContent = ""; jigSlotUI(null); return; }
   const pl = batchPlan(); S.batchPlan = pl; const bits = [];
-  if (pl.err) { el.className = "status err"; el.textContent = pl.err; drawBatchPreview(null); return; }
+  if (pl.err) { el.className = "status err"; el.textContent = pl.err; drawBatchPreview(null); jigSlotUI(pl); return; }
   bits.push(`<b>${pl.qty}</b> item${pl.qty === 1 ? "" : "s"}${pl.names.length ? " (personalized)" : ""}`);
   bits.push(`Bambu ${pl.P[3]}: ${pl.perPlate} per plate → <b>${pl.plates}</b> plate${pl.plates === 1 ? "" : "s"}`);
   if (pl.jigErr) bits.push(esc(pl.jigErr));
-  else bits.push((pl.jigNote ? esc(pl.jigNote) + " " : "") + `Jig ${n1(pl.jigW)} × ${n1(pl.jigH)} × ${pl.jigT} mm with <b>${pl.cells}</b> pockets (${pl.cols} × ${pl.rows}, ${n1(pl.pd)} mm deep) → <b>${pl.sheets}</b> Omni run${pl.sheets === 1 ? "" : "s"}` + (pl.qty % pl.cells ? ` (last run ${pl.qty % pl.cells})` : "") + (pl.names.length ? "" : `; identical items, so ${pl.qty % pl.cells && pl.sheets > 1 ? "2 sheet images are" : "1 sheet image is"} reused`));
-  el.className = pl.jigErr ? "status" : "status ok"; el.innerHTML = bits.join(" · ");
+  else bits.push((pl.jigNote ? esc(pl.jigNote) + " " : "") + `Jig ${n1(pl.jigW)} × ${n1(pl.jigH)} × ${pl.jigT} mm with <b>${pl.cells}</b> slot${pl.cells === 1 ? "" : "s"} (${pl.cols} × ${pl.rows}${pl.cols * pl.rows > pl.cells ? `, ${pl.cols * pl.rows - pl.cells} spot left empty` : ""}, ${n1(pl.pd)} mm deep) → <b>${pl.sheets}</b> Omni run${pl.sheets === 1 ? "" : "s"}` + (pl.qty % pl.cells ? ` (last run ${pl.qty % pl.cells})` : "") + (pl.names.length ? "" : `; identical items, so ${pl.qty % pl.cells && pl.sheets > 1 ? "2 sheet images are" : "1 sheet image is"} reused`));
+  el.className = pl.jigErr ? "status" : "status ok"; el.innerHTML = bits.join(" · "); jigSlotUI(pl);
   drawBatchPreview(pl);
 }
 function drawBatchPreview(pl) {
@@ -2430,6 +2449,17 @@ function drawBatchPreview(pl) {
   g.fillStyle = "#c8f26d"; g.beginPath(); g.moveTo(3 * k, 3 * k); g.lineTo(9 * k, 3 * k); g.lineTo(3 * k, 9 * k); g.closePath(); g.fill(); g.restore();
 }
 const batchKey = pl => [pl.T.length, pl.b.join(","), pl.clear, pl.orient].join("|");
+// Jig slot picker: chips set the slot count; the jig button names the jig it will make
+function jigSlotUI(pl) {
+  const v = $("bPockets").value.trim(), btn = $("bJig");
+  for (const c of $("bSlotChips").children) { const d = c.dataset.slots; c.setAttribute("aria-pressed", String(d === "max" ? !!(pl && pl.maxCells && +v === pl.maxCells) : d === "" ? v === "" : d === v)); }
+  btn.textContent = pl && !pl.err && !pl.jigErr && pl.cells ? `Download ${pl.cells}-slot jig (STL)` : "Jig STL only";
+}
+$("bSlotChips").addEventListener("click", e => {
+  const c = e.target.closest("[data-slots]"); if (!c) return; const d = c.dataset.slots;
+  $("bPockets").value = d === "max" ? (S.batchPlan && S.batchPlan.maxCells ? S.batchPlan.maxCells : "") : d;
+  batchSummary(); priceUpdate();
+});
 for (const id of ["bQty", "bBed", "bGap", "bNames", "bClear", "bDepth", "bJigW", "bPockets"]) $(id).addEventListener("input", () => { batchSummary(); priceUpdate(); });
 $("bNumber").onclick = () => { $("bNames").value = numberLines($("bQty").value, $("bNumFmt").value).join("\n"); batchSummary(); priceUpdate(); };
 async function batchExport(jigOnly) {
