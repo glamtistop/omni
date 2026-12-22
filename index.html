@@ -305,7 +305,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <div class="describe">
       <label class="f" for="stlSource">Create with
         <select id="stlSource">
-          <option value="auto" selected>Auto · choose for me</option>
+          <option value="auto" selected>Auto · free local builds first</option>
           <option value="local">Omni · local builder</option>
           <option value="ChatGPT">ChatGPT · manual handoff</option>
           <option value="Claude">Claude · manual handoff</option>
@@ -323,11 +323,14 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f">Units<select id="autoUnits"><option value="mm">mm</option><option value="in">in</option><option value="cm">cm</option></select></label>
         </div>
         <p class="note">Enter overall dimensions above or include them in your description. For a flat part, Z is thickness.</p>
-        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · dimensions apply to the full print layout</label>
+        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · full print layout size except fitted boxes, which use closed size</label>
+        <details><summary>Examples that use 0 AI credits</summary>
+          <p class="note">Try “10 × 5 × 4 inches a box to place perfume that opens and closes” for a two-piece fitted box. For other parts, enter your size above and try “Round keychain with 4 mm top center hole”, “Tray with 3 equal compartments, 2 mm walls and 3 mm floor” or “Base with centered slot 74.6 x 4.5 mm, 9 mm deep, 12° back”. Slot width is the opening across the top.</p>
+        </details>
         <p id="autoRoute" class="status" aria-live="polite"></p>
         <div id="cloudInfo" class="hidden">
-          <label class="check"><input type="checkbox" id="cloudOK"> Enable in-app AI on this device</label>
-          <p class="note">One request per AI build. Your description, sizes and printer profile go through Puter to the selected AI. Sign in to Puter when prompted. Its own allowance and charges apply. <a href="https://docs.puter.com/user-pays-model/" target="_blank" rel="noopener noreferrer">Usage details</a></p>
+          <label class="check"><input type="checkbox" id="cloudOK"> Allow one AI request for this build · uses Puter credits</label>
+          <p class="note">No automatic retries. For a manual prompt, choose a handoff under Create with. Your description, sizes and printer profile go through Puter to the selected AI. Sign in to Puter when prompted. Its own allowance and charges apply. <a href="https://docs.puter.com/user-pays-model/" target="_blank" rel="noopener noreferrer">Usage details</a></p>
         </div>
         <div class="btns"><button class="btn primary" id="autoBuild">Build my part</button><button class="btn hidden" id="autoCancel">Stop waiting</button></div>
         <p id="autoStatus" role="status" class="status"></p>
@@ -496,6 +499,15 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       </div>
     </div>
     <div class="card" style="padding:12px 14px"><div class="specs" id="specs"></div></div>
+    <div id="boxPanel" class="card hidden" style="padding:14px">
+      <h3 class="sub">Fitted box · two printable pieces</h3>
+      <p class="note" id="boxSummary"></p>
+      <div class="btns"><button class="btn" id="boxBase">View base</button><button class="btn" id="boxLid">View lid</button></div>
+      <p class="note">Switching pieces resets edits to the original size. Export individual edits separately.</p>
+      <label class="check"><input type="checkbox" id="boxApproval"> I approve both original parts at the stated sizes</label>
+      <button class="btn primary" id="boxZip">Download both original STLs · ZIP</button>
+      <p id="boxResult" role="status"></p>
+    </div>
     <div class="card change" style="padding:12px 14px">
       <label class="f" for="chgText">Change it · no credits
         <textarea id="chgText" rows="2" placeholder='e.g. make it 80 mm wide and 5 mm thick, text "Mia" at the bottom in script, pink filament, add a key ring hole'></textarea>
@@ -3975,6 +3987,7 @@ function pinUi() {
   }
 }
 function startModel(spec, dims, lock, driver, viaOutline) {
+  $("boxPanel").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
   S.approval = null; if (typeof RV !== "undefined") RV.sheet = null;
   if (S.box && S.box.on && spec.kind !== "stl") dims = { x: S.box.x, y: S.box.y, z: S.box.z };
   histButtons(); if (spec.kind !== "stl") S.draft = $("protoMode").checked; S.draftMs = null; S.base = null; S.surf = null; S.lastPreview = null; S.spec = spec; S.dims = { ...dims }; S.dims0 = { ...dims }; S.lock = lock; S.driver = driver || "x"; S.surfSel = "top"; S.keepW = 0;
@@ -5385,6 +5398,16 @@ function solidSTL(plan) {
   function cap(A,h,up) {
     A.forEach((p,i)=>{ const q=A[(i+1)%A.length]; T.push(a,b,h,...(up?p:q),h,...(up?q:p),h); });
   }
+  if (plan.seat) {
+    const {seat,rim,cap:h}=plan, lipOuter=rect(seat), lipInner=rect(seat+rim);
+    cap(outer,0,false);
+    band(outer,0,outer,h);
+    band(outer,h,lipOuter,h);
+    band(lipOuter,h,lipOuter,z);
+    band(lipOuter,z,lipInner,z);
+    band(lipInner,z,lipInner,h);
+    cap(lipInner,h,true);
+  } else {
   band(outer,0,outer,z);
   if (!bore) cap(outer,0,false);
   if (inner) {
@@ -5392,9 +5415,11 @@ function solidSTL(plan) {
     band(inner,z,inner,floor || 0);
     if (tray) cap(inner,floor,true); else band(inner,0,outer,0);
   } else cap(outer,z,true);
+  }
   const st = parseSTL(stlBinary(new Float32Array(T)).buffer);
   const v = validateMesh(st.tris,true);
-  const expected = (round ? Math.PI*a*b : x*y)*z - (tray ? (x-2*wall)*(y-2*wall)*(z-floor) : bore ? Math.PI*bore*bore*z/4 : 0);
+  const areaAt=d=>(x-2*d)*(y-2*d);
+  const expected = plan.seat ? x*y*plan.cap + (z-plan.cap)*(areaAt(plan.seat)-areaAt(plan.seat+plan.rim)) : (round ? Math.PI*a*b : x*y)*z - (tray ? (x-2*wall)*(y-2*wall)*(z-floor) : bore ? Math.PI*bore*bore*z/4 : 0);
   if (!v.ok || v.shells!==1 || v.inverted || v.degenerate || Math.abs(v.volume-expected)>expected*0.001 ||
       [x,y,z].some((d,i)=>Math.abs(d-st.nat["xyz"[i]])>0.001))
     throw new Error("STL failed its closed-solid, size or volume check. Try larger features.");
@@ -6017,7 +6042,7 @@ function rxShape(W, sh, vars) {
   let m; const t = sh.type;
   if (t === "box") { const s = v3(sh.size), at = v3(sh.at); if (s.some(x => x <= 0)) throw new Error("A box needs positive sizes."); m = Manifold.cube(s, false).translate(at); }
   else if (t === "roundBox") { const s = v3(sh.size), at = v3(sh.at), r = Math.min(ev(sh.r || 0), s[0] / 2 - 1e-3, s[1] / 2 - 1e-3); const pts = r > 0 ? rxPath([["M", r, 0], ["L", s[0] - r, 0], ["A", s[0], r, r], ["L", s[0], s[1] - r], ["A", s[0] - r, s[1], r], ["L", r, s[1]], ["A", 0, s[1] - r, r], ["L", 0, r], ["A", r, 0, r], ["Z"]], vars) : [[[0, 0], [s[0], 0], [s[0], s[1]], [0, s[1]]]]; m = Manifold.extrude(new CrossSection(pts, "EvenOdd"), s[2]).translate(at); }
-  else if (t === "cylinder") { const r = sh.d != null ? ev(sh.d) / 2 : ev(sh.r), r2 = sh.r2 != null ? ev(sh.r2) : r, h = ev(sh.h), at = v3(sh.at), seg = Math.max(24, Math.min(256, Math.ceil(2 * Math.PI * Math.max(r, r2) / 0.6))); m = Manifold.cylinder(h, r, r2, seg); if (sh.axis === "x") m = m.rotate([0, 90, 0]); else if (sh.axis === "y") m = m.rotate([-90, 0, 0]); m = m.translate(at); }
+  else if (t === "cylinder") { const r = sh.d != null ? ev(sh.d) / 2 : ev(sh.r), r2 = sh.r2 != null ? ev(sh.r2) : r, h = ev(sh.h), at = v3(sh.at), seg = Math.max(24, Math.min(256, 4 * Math.ceil(2 * Math.PI * Math.max(r, r2) / 2.4))); m = Manifold.cylinder(h, r, r2, seg); if (sh.axis === "x") m = m.rotate([0, 90, 0]); else if (sh.axis === "y") m = m.rotate([-90, 0, 0]); m = m.translate(at); }
   else if (t === "extrude") { const loops = rxPath(sh.path, vars), d = ev(sh.depth), pl = RX_PLANE[sh.plane || "XY"]; if (!pl) throw new Error(`Unknown plane "${sh.plane}".`); if (!loops.length) throw new Error("The path has no closed area."); m = Manifold.extrude(new CrossSection(loops, "EvenOdd"), d).transform(pl(ev(sh.at || 0))); }
   else if (t === "revolve") { const loops = rxPath(sh.path, vars), at = v3(sh.at); m = Manifold.revolve(new CrossSection(loops, "EvenOdd"), 96, sh.degrees != null ? ev(sh.degrees) : 360).translate(at); }
   else throw new Error(`Unknown shape type "${t}".`);
@@ -6703,7 +6728,7 @@ async function buildCheckedRecipe({d,R},req,multi,st,valid,dims) {
     const out=await buildRecipe(R), v=validateMesh(out.tris,true), bb=triBBox(out.tris);
     if (out.badEdges || !v.ok || v.inverted || v.degenerate) throw new Error("Ask for corrected geometry. "+(rxDefectText(out)||"The mesh contains invalid faces or winding."));
 
-    if (multi && dims && v.shells-v.cavities<2) throw new Error("The AI returned only one solid. Specify how the pieces should separate.");
+    if (multi && v.shells-v.cavities<2) throw new Error("The AI returned only one solid. Specify how the pieces should separate.");
     if (!multi && v.shells-v.cavities!==1) throw new Error("The recipe has separate pieces. Ask for a fused solid, or confirm that you requested multiple pieces.");
     const sizes=[0,1,2].map(i=>bb[i+3]-bb[i]);
     if (dims && dims.some((d,i)=>Math.abs(d-sizes[i])>0.02))
@@ -6716,18 +6741,252 @@ async function buildCheckedRecipe({d,R},req,multi,st,valid,dims) {
         throw new Error("Size mismatch on "+q.axis+". Measured "+m+" mm, expected "+q.value+" mm. Ask for a corrected recipe.");
     }
     if (!valid() || R.printer!==$("printer").value) throw new Error("Settings changed. Check the reply again.");
+    verifyCuts(R,out.tris);
+    // Genus counts through passages on a single connected closed surface.
+    if (!multi && v.shells===1 && Number.isInteger(out.genus) && out.genus>0 &&
+        /\b(?:no|without)\s+(?:a\s+|any\s+)?(?:through[ -])?holes?\b/i.test(req) &&
+        !/\b(?:handles?|loops?|slots?|windows?|cutouts?)\b/i.test(req))
+      throw new Error("You requested no hole, but the model contains a through passage. No part was loaded.");
     if (await startRecipe(R,st,out)) {
       S.spec.aiNotes={assumptions:aiList(d.assumptions),conflicts:[],mode:designMode()};
       showRecipeExtras(d);
+      return true;
     }
+    return false;
 }
 // Auto chooses a deterministic solid first. Only explicit cloud builds use Puter.
+// Only build locally if every meaningful word and dimension has been consumed.
+function localFeatures(raw, fields, printer) {
+  let t=raw.toLowerCase().replace(/[×]/g,"x").replace(/["″]/g," in ")
+    .replace(/\b(?:please|make|create|build|generate|me|an?|the|stl|with|and|of|for|exactly|i need|i want)\b/g," ")
+    .replace(/\b(?:inches|inch)\b/g,"in").replace(/\bby\b/g,"x").replace(/[,;:](?!\d)/g," ").replace(/\.$/,"").replace(/\s+/g," ").trim();
+  const mm=(n,u)=>+(Number(n)*(u==="in"?25.4:u==="cm"?10:1)).toFixed(6);
+  const group=/(?:^|\s)(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)?(?=\s|$)/;
+  const m=t.match(group);
+  let dims=fields;
+  if (m && !/\b(?:slot|pocket|recess|cutout|opening|inner|inside|insert|cavity|hole)\s*$/.test(t.slice(0,m.index))) {
+    if ((m[2]||m[4]) && !m[6]) throw new Error("Put the unit after the last dimension.");
+    const measured=[mm(m[1],m[2]||m[6]),mm(m[3],m[4]||m[6]),mm(m[5],m[6])];
+    if (fields && measured.some((v,i)=>Math.abs(v-fields[i])>0.001)) {
+      if (!/\b(?:slot|pocket|recess|cutout|opening|inner|inside|insert|cavity|hole)\b/.test(t) || /\boverall\b/.test(t))
+        throw new Error("The size fields disagree with the written dimensions. Check both before building.");
+      return;
+    }
+    dims=measured; t=t.replace(group," ").replace(/\boverall\b/," ").trim();
+  }
+  if (!dims) return;
+  const [x,y,z]=dims;
+  if (dims.some((n,i)=>n<0.2 || n>printer[i])) throw new Error("Check the part dimensions against your printer volume.");
+  t=t.replace(/\s+/g," ").replace(/\bkey chain\b/g,"keychain").replace(/\brounded corners\b/g,"corner radius").trim();
+  const kind=t.match(/\b(?:keychain|keyring|bag tag|nameplate|ornament|tag|plate|block|tray|stand base|display base|base|disc|disk|rectangle|sign)\b/);
+  if (!kind) return;
+  const name=kind[0], tray=name==="tray";
+  t=t.replace(name," ");
+  const take=re=>{const a=t.match(re); if(a)t=t.replace(re," "); return a;};
+  const round=!!take(/\b(?:circular|round|circle)\b/) || /^(disc|disk)$/.test(name);
+  const square=!!take(/\bsquare\b/);
+  const rect=!!take(/\b(?:rectangular|rectangle)\b/) || name==="rectangle";
+  if ((rect || square) && round) return;
+  if ((square || round) && x!==y) throw new Error("Give the same X and Y for a round or square part.");
+  const val=word=>{
+    const num="(\\d*\\.?\\d+)\\s*(mm|cm|in)\\b";
+    t=t.replace(/\s+/g," ").trim();
+    const a=take(new RegExp("(?:^|\\s)"+num+"\\s*(?:"+word+")\\b")) || take(new RegExp("\\b(?:"+word+")\\s*"+num));
+    if (!a) return null;
+    const n=mm(a[1],a[2]); if(n<0.2) throw new Error("Specify feature dimensions of at least 0.2 mm.");
+    return n;
+  };
+  const noHole=!!take(/\b(?:without|no)\s+(?:keychain |ring )?(?:hole|loop)s?\b/);
+  const radius=val("corner radius|radius corners|radius|rounded corners");
+  const features=[], checks=[], notes=[];
+  const feature=(id,op,shape)=>features.push({id,label:id.replaceAll("_"," "),op,shape});
+  function box(size,at,r) { return r ? {type:"roundBox",size,at,r} : {type:"box",size,at}; }
+  if (radius && (round || radius>=Math.min(x,y)/2)) throw new Error("Corner radius must be less than half the smaller side of a rectangular part.");
+  feature("body","add",round?{type:"cylinder",r:x/2,h:z,at:[x/2,y/2,0]}:box(dims,[0,0,0],radius));
+  if (radius) notes.push("corner radius "+radius+" mm");
+  if (tray) {
+    if (round) return;
+    const a=take(/\b(\d+)\s+(?:equal\s+)?(?:compartments|sections|pockets)\b/);
+    const n=a?+a[1]:1, wall=val("walls?(?: thickness)?"), floor=val("floor|bottom|base");
+    take(/\bopen(?: top)?\b/);
+    if (t.trim()) return;
+    if (!wall || !floor) throw new Error("Specify wall and floor thickness, for example 2 mm walls and 3 mm floor.");
+    const w=(x-(n+1)*wall)/n, d=y-2*wall;
+    if (n<1 || n>40 || w<0.2 || d<0.2 || floor>=z || (radius||0)>wall+Math.min(w,d)/2)
+      throw new Error("The dividers, corners or floor leave too little space. Adjust the sizes or compartment count.");
+    for(let i=0;i<n;i++) {
+      const left=wall+i*(w+wall);
+      feature("pocket_"+(i+1),"cut",box([w,d,z-floor+1],[left,wall,floor],Math.max(0,(radius||0)-wall)));
+      checks.push({from:[left+w/2,y/2,z+1],dir:"-z",value:floor});
+      checks.push({from:[left+w/2,y/2,(z+floor)/2],dir:"+x",value:left+w});
+      checks.push({from:[left+w/2,y/2,(z+floor)/2],dir:"-x",value:left});
+    }
+    notes.push(n+" equal pocket"+(n===1?"":"s side by side")+" · walls "+wall+" mm · floor "+floor+" mm");
+  } else if (/\bslot\b/.test(t)) {
+    if (round) return;
+    const a=take(/(?:^|\s)(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)\b/);
+    const depth=val("deep|depth"), length=a?mm(a[1],a[2]||a[4]):val("long|length"), width=a?mm(a[3],a[4]):val("wide|width");
+    const tilt=take(/\b(\d+(?:\.\d+)?)\s*(?:degrees?\b|°)(?:\s+(?:backward|back|rearward))?(?:\s+(?:tilt|lean))?/);
+    const angle=tilt?+tilt[1]:0;
+    take(/\bslot\b/); take(/\b(?:centered|centre|center|centred)\b/);
+    if (t.trim()) return;
+    if (!depth || !width || !length) throw new Error("Include the slot size and depth, e.g. centered slot 74.6 x 4.5 mm, 9 mm deep.");
+    if (Math.min(width,length)<0.2 || length>=x || width>=y || depth>=z || (radius && Math.min(x-length,y-width)<2*radius))
+      throw new Error("The slot must fit inside the base and leave material below and around it.");
+    if(angle>45) throw new Error("For a steeper tilt, use a custom recipe.");
+    const slope=Math.tan(angle*Math.PI/180), shift=depth*slope;
+    if (2*shift+width>=y-2*(radius||0)) throw new Error("Tilt would break through the edge. Reduce the angle or depth.");
+    const lo=(y-width)/2, hi=(y+width)/2;
+    feature("center_slot","cut",angle?{type:"extrude",plane:"YZ",at:(x-length)/2,depth:length,
+      path:[["M",lo-shift,z-depth],["L",hi-shift,z-depth],["L",hi+slope,z+1],["L",lo+slope,z+1],["Z"]]}:
+      box([length,width,depth+1],[(x-length)/2,lo,z-depth]));
+    checks.push({from:[x/2,y/2-shift/2,z-depth/2],dir:"+y",value:hi-shift/2});
+    checks.push({from:[x/2,y/2-shift/2,z-depth/2],dir:"-y",value:lo-shift/2});
+    checks.push({from:[x/2,y/2-shift/2,z-depth/2],dir:"+x",value:(x+length)/2});
+    notes.push("centered slot opening "+length+" × "+width+" mm · "+depth+" mm vertical depth · "+angle+"° back from vertical");
+  } else {
+    const inset=val("from top|from edge|inset|down");
+    const top=!!take(/\b(?:at\s+)?top(?:[ -](?:center|centre|middle))?\b/);
+    const center=!!take(/\b(?:in\s+)?(?:centered|centre|center|centred|middle)\b/);
+    const hole=val("(?:through[ -])?(?:ring )?hole(?: diameter)?|diameter hole");
+    if (noHole && (hole || /\bhole\b/.test(t))) throw new Error("You asked for a hole and no hole. Choose one.");
+    if (t.trim()) return;
+    if (!hole && (top || center || inset)) throw new Error("Specify a hole diameter, for example 4 mm top center hole.");
+    if (!hole && !noHole && /key|tag|ornament/.test(name)) throw new Error("Specify a hole diameter and location, or say “no hole”.");
+    if (hole) {
+      const offset=inset || hole/2+2, high=top || inset || (!center && /key|tag|ornament/.test(name)), cy=high?y-offset:y/2;
+      if (Math.min(x/2,cy,y-cy)<=hole/2) throw new Error("The hole breaks through the edge. Reduce its diameter or increase the inset.");
+      feature("through_hole","cut",{type:"cylinder",r:hole/2,h:z+2,at:[x/2,cy,-1]});
+      checks.push({from:[x/2,cy,z/2],dir:"+x",value:x/2+hole/2});
+      checks.push({from:[x/2,cy,z/2],dir:"-y",value:cy-hole/2});
+      notes.push("Ø"+hole+" mm through hole · "+(high?"center "+offset+" mm below top edge":"centered"));
+    } else notes.push("no hole");
+  }
+  if (t.trim()) return;
+  const requirements=dims.map((value,i)=>({id:"size_"+i,label:["Width","Depth","Height"][i],check:"size",axis:"xyz"[i],value,tol:0.02}));
+  checks.forEach((c,i)=>requirements.push({...c,id:"probe_"+i,label:"Cut "+(i+1),check:"probe",tol:0.02}));
+  const R={recipe:1,name,units:"mm",params:[],features,requirements};
+  return {native:R,dims,req:raw,multi:false,why:"0 credits · "+(round?"round ":"rectangular ")+name+" · "+dims.join(" × ")+" mm · "+notes.join(" · ")};
+}
+
+// Reuse only successful, measured recipes. Preserve punctuation, case and quoted text.
+const recipeMemo=new Map();
+function memoKey(route,key) {
+  return JSON.stringify([key,route.req,route.multi,route.dims,route.model]);
+}
+function cachedRecipe(route,key) {
+  const k=memoKey(route,key);
+  let value=recipeMemo.get(k);
+  try {
+    if (!value) value=JSON.parse(sessionStorage.getItem("omni-last-measured")||"null");
+    if (value && value.key===k) return readSolidReply(value.reply);
+  } catch {}
+  return null;
+}
+function rememberRecipe(route,key,parsed) {
+  const k=memoKey(route,key), entry={key:k,reply:JSON.stringify({assumptions:parsed.d.assumptions,recipe:parsed.R})};
+  if (recipeMemo.size>=12) recipeMemo.delete(recipeMemo.keys().next().value);
+  recipeMemo.set(k,entry);
+  try { sessionStorage.setItem("omni-last-measured",JSON.stringify(entry)); } catch {}
+}
+function verifyCuts(R,T) {
+  for (const q of R.requirements.filter(q=>q.check==="probe")) {
+    const dir=CS_DIRS[q.dir];
+    if (!Array.isArray(dir) || !Array.isArray(q.from) || q.from.length!==3 || !q.from.every(Number.isFinite) || !Number.isFinite(q.value)) continue;
+    const h=csRay(T,q.from,dir), axis=dir.findIndex(Boolean);
+    const got=q.measure==="distance"?h:q.from[axis]+h*dir[axis];
+    const tol=Math.min(0.05,Math.abs(Number(q.tol??0.05)));
+    const ok=Number.isFinite(got) && (q.op===">="?got>=q.value-1e-6:q.op==="<="?got<=q.value+1e-6:Math.abs(got-q.value)<=tol);
+    if (!ok) throw new Error((q.label || "Cut")+" failed the geometry check. Expected "+q.value+" mm, measured "+(Number.isFinite(got)?got.toFixed(3)+" mm":"no surface")+".");
+  }
+}
+
+// A fitted box uses assembled dimensions. Base and lid print on separate plates.
+function fittedBox(raw,fields,printer) {
+  let text=raw.toLowerCase().replace(/\b(?:perfeume|perfume|perfum|cologne|fragrance|perfumes|perfume bottles?|gift|keepsake|storage|jewelry)\b/g," ")
+    .replace(/[×]/g,"x").replace(/\bby\b/g,"x").replace(/["″]/g," in ").replace(/\binch(?:es)?\b/g,"in")
+    .replace(/\b(?:millimeters?|millimetres?)\b/g,"mm").replace(/\s+/g," ").trim();
+  if (!/\bbox\b/.test(text) || !/\b(?:lid|opens?|closes?|cover|lift[ -]?off)\b/.test(text) || /\b(?:no|without)\s+(?:a\s+)?(?:lid|cover)\b|\bopen(?: top)? box\b(?!.*\b(?:lid|closes?)\b)/.test(text)) return;
+  const unit=(n,u)=>+(+n*(u==="in"?25.4:u==="cm"?10:1)).toFixed(5);
+  let dims=fields;
+  const group=/(?:^|\s)(\d*\.?\d+)\s*(mm|in|cm)?\s*x\s*(\d*\.?\d+)\s*(mm|in|cm)?\s*x\s*(\d*\.?\d+)\s*(mm|in|cm)?(?=\s|[,.;:]|$)/;
+  const m=text.match(group);
+  if (m) {
+    if ((m[2]||m[4]) && !m[6]) throw new Error("Put the shared unit after the last size.");
+    const stated=[unit(m[1],m[2]||m[6]),unit(m[3],m[4]||m[6]),unit(m[5],m[6])];
+    if (dims && dims.some((v,i)=>Math.abs(v-stated[i])>0.001)) throw new Error("The box sizes in your description and fields don’t match.");
+    dims=stated; text=text.replace(group," ");
+  }
+  text=text.replace(/[,;:](?!\d)|\.$/g," ").replace(/\s+/g," ");
+  const measure=(label,fallback)=>{
+    const v="(\\d*\\.?\\d+)\\s*(mm|cm|in)\\b";
+    const match=text.match(new RegExp("(?:^|\\s)"+v+"\\s*(?:"+label+")\\b")) || text.match(new RegExp("\\b(?:"+label+")\\s*"+v));
+    if (!match) return fallback;
+    text=text.replace(match[0]," ");
+    return unit(match[1],match[2]);
+  };
+  const wall=measure("walls?(?: thickness)?",2.4), floor=measure("floor|bottom",2.4), cap=measure("lid thickness|lid plate",2.4), gap=measure("clearance(?: per side)?",0.35), lip=measure("lip height|lip depth",6);
+  const left=text.replace(/\b(?:can you|i need|i want|please|make|build|design|generate|create|me|box|rectangular|stl|3d|printed|a|an|the|to|put|place|hold|store|in|inside of it|my|bottles?|that|which|will|can|opens?|closes?|closed|opening|closing|and|with|for|lift[ -]?off|removable|fitted|matching|lid|cover|lip|overall|external|outside|size|dimensions|long|wide|tall)\b/g," ").trim();
+  if (left) return;
+  if (!dims) throw new Error("Enter the closed box width, depth and height. Example: 10 × 5 × 4 inches.");
+  const [x,y,z]=dims, rim=1.6, seat=wall+gap, body=z-cap;
+  if (Math.min(wall,floor,cap,rim,lip)<0.8 || gap<0.1 || gap>2 || Math.min(x,y)<=2*(seat+rim) || body<=floor+lip)
+    throw new Error("The box needs room for the floor and lid lip. Use at least 0.8 mm material and 0.1–2 mm clearance per side.");
+  if (x>printer[0] || y>printer[1] || Math.max(body,cap+lip)>printer[2])
+    throw new Error("Each box piece must fit the selected printer. Try a larger printer or swap X and Y.");
+  const fmt=values=>values.map(v=>+v.toFixed(4)).join(" × ");
+  const why="0 credits · Fitted lift-off lid · closed "+fmt(dims)+" mm. Interior "+fmt([x-2*wall,y-2*wall,body-floor])+" mm. Clear space below lip "+fmt([x-2*wall,y-2*wall,body-floor-lip])+" mm. Walls "+wall+" mm, floor "+floor+" mm, lid "+cap+" mm, lip "+lip+" mm, clearance "+gap+" mm per side. Print separately."+
+    (Math.min(printer[0]-x,printer[1]-y)<6?" Tight bed fit. Check the slicer for exclusion zones and brim space.":"");
+  return {pair:{x,y,z,wall,floor,cap,lip,gap,rim},why,req:raw};
+}
+function boxPieces(p) {
+  const {x,y,z,wall,floor,cap,lip,gap,rim}=p;
+  const base=solidSTL({kind:"Box-base",x,y,z:z-cap,tray:true,wall,floor});
+  const lid=solidSTL({kind:"Box-lid",x,y,z:cap+lip,seat:wall+gap,rim,cap});
+  if (Math.abs(base.nat.z+lid.nat.z-lip-z)>0.001) throw new Error("Closed height check failed.");
+  return [base,lid];
+}
+let boxSet=null;
+function showBoxPiece(i) {
+  const {route,pieces}=boxSet, st=pieces[i];
+  resetDesignStyle(); S.stl={...st,tris:st.tris.slice()}; S.draft=false; S.artImg=null; S.design=null; S.snap=null;
+  $("ltText").value=""; setMode("contain"); $("pRot").value=0;
+  const dims={}; for (const k of ["x","y","z"]) dims[k]=+st.nat[k].toFixed(5);
+  startModel({kind:"stl",product:"custom",descName:st.name,request:route.req,understood:route.why,precisionSolid:true,boxSession:boxSet.id},dims,true,"x");
+  S.surfSel="auto";
+  $("boxSummary").textContent=(i?"Lid · flat face down, lip up. ":"Base · opening up. ")+route.why;
+  $("boxPanel").classList.remove("hidden");
+}
+$("boxBase").onclick=()=>showBoxPiece(0);
+$("boxLid").onclick=()=>showBoxPiece(1);
+$("boxZip").onclick=async()=>{
+  const st=$("boxResult");
+  try {
+    if (!boxSet || !$("boxApproval").checked) throw new Error("Review and approve the original pair first.");
+    const P=PRINTERS[$("printer").value], files=boxSet.pieces.map(s=>{
+      if (["x","y","z"].some((k,i)=>s.nat[k]>P[i]+0.001)) throw new Error("Check the selected printer size.");
+      return {name:s.name+".stl",data:stlBinary(s.tris)};
+    });
+    files.push({name:"Print-notes.txt",data:boxSet.route.why+"\nBase opening up. Lid flat face down, lip up. Verify fit with your material before production."});
+    const result=await saveFile("Fitted-box.zip",zip(files));
+    st.textContent=result==="saved"?"Download started for both original STLs.":"Download unavailable. Try again.";
+  } catch (e) { st.textContent=e.message; }
+};
+
 function routePart(text, dims, multi, printer) {
   if (!text || text.length>3600) throw new Error("Describe your part in 1 to 3,600 characters.");
   if (dims && dims.some((v,i)=>!Number.isFinite(v) || v<0.2 || v>printer[i]+1e-6))
     throw new Error("Enter all three dimensions, at least 0.2 mm each and within "+printer.slice(0,3).join(" × ")+" mm.");
+  const pair=fittedBox(text, dims, printer);
+  if (pair) return pair;
   if (!multi) {
-    let local=text, plan;
+    let local=text.replace(/\b(?:can you|could you|i want|i need|please give me|exactly|overall|3d print|3d printed)\b/gi," ").replace(/\b(?:millimeters?|millimetres?)\b/gi,"mm").replace(/\b(?:inches|inch)\b/gi,"in").replace(/\b(?:divide[d]?|split)\s+into\s+(\d+)\s+(?:equal\s+)?(?:parts|sections|compartments)\b/gi,"$1 equal compartments").replace(/\b(two|three|four|five|six)\s+(?=(?:equal )?(?:sections|compartments|pockets)\b)/gi,(_,n)=>({two:2,three:3,four:4,five:5,six:6})[n.toLowerCase()]+" ").replace(/\s+/g," ").trim(), plan;
+    const plain=local.replace(/\b(?:no|without)\s+(?:a\s+)?keychain hole\b/gi,"no hole");
+    local=plain;
+    if (/\b(?:no|without)\s+(?:a\s+)?(?:ring\s+)?holes?\b/i.test(local) && /\d\s*(?:mm|cm|in)\s*(?:(?:top|center|centered|through)\s+)*hole\b/i.test(local))
+      throw new Error("Both a hole and no hole were requested. Choose one.");
+    if (/^(?:make (?:me )?(?:a )?)?(?:tray|plate|block|keychain|base|tag|ornament|sign|disc|washer|tube|cylinder)$/i.test(local) && !dims)
+      throw new Error("Enter width, depth and height first. For a circle, use the diameter for both width and depth.");
     try { plan=solidPlan(local); } catch (e) {
       if (/no open pocket|must fit inside|Less than 0.2|positive measurements/.test(e.message)) throw e;
     }
@@ -6736,19 +6995,21 @@ function routePart(text, dims, multi, printer) {
     if (!plan && dims) {
       const round=/\b(cylinder|washer|tube|spacer|disc|disk)\b/i.test(text);
       if (!round || dims[0]===dims[1]) {
-        local=(round ? [dims[0],dims[2]] : dims).join(" x ")+" mm "+text;
+        local=(round ? [dims[0],dims[2]] : dims).join(" x ")+" mm "+plain;
         try { plan=solidPlan(local); } catch (e) {
           if (/no open pocket|must fit inside|Less than 0.2|positive measurements/.test(e.message)) throw e;
         }
       }
     }
     if (plan && [plan.x,plan.y,plan.z].some((n,i)=>n>printer[i])) throw new Error("Part exceeds the selected printer volume.");
-    if (plan) return {local,why:"Omni · exact local geometry, no AI usage. "+plan.summary};
+    if (plan) return {local,why:"0 credits · "+plan.summary};
+    const native=localFeatures(plain,dims,printer);
+    if (native) return native;
   }
   const technical=multi || /\b(?:hinge|fit|fits|lid|slot|tabs?|jig|clearance|tolerance|recess|thread|snap|insert|assembly|compartments?|groove|socket|mating|interlock)\b/i.test(text) || text.length>320;
   const req=(dims ? "Overall print layout "+dims.join(" x ")+" mm. " : "")+text;
-  return {req,dims,multi,model:technical?"claude-sonnet-4-6":"gpt-5.5",
-    why:technical?"Claude Sonnet · selected for detailed constraints or mating parts.":"OpenAI GPT · selected to turn your description into editable geometry."};
+  return {req,dims,multi,model:technical?"anthropic/claude-haiku-4-5":"openai/gpt-5-mini",
+    why:technical?"Claude Haiku · optional AI for technical details. Review sizes before sending.":"GPT-5 mini · optional AI for custom geometry. Review sizes before sending."};
 }
 function currentPart() {
   const fields=["autoX","autoY","autoZ"].map(id=>$(id));
@@ -6781,19 +7042,21 @@ function refreshAuto() {
   if (!$("descText").value.trim()) return;
   try {
     const route=currentPart(); st.textContent=route.why;
-    if (route.local) return;
+    if (route.pair || route.local || route.native) return;
+    if (cachedRecipe(route,$("printer").value)) { st.textContent="0 credits · Reuse checked geometry for this exact request."; return; }
     $("cloudInfo").classList.remove("hidden");
     if (!$("cloudOK").checked) { btn.disabled=true; return; }
     prepareAI();
     btn.disabled=!!sdkLoading;
-    btn.textContent=sdkLoading?"Loading AI…":window.puter?.auth?.isSignedIn()?"Build my part":"Sign in & build";
+    btn.textContent=sdkLoading?"Loading AI…":window.puter?.auth?.isSignedIn()?"Build with AI · uses credits":"Sign in & build · uses credits";
   } catch(e) { st.className="status err"; st.textContent=e.message; btn.disabled=true; }
 }
 function autoPrompt(route,key) {
   const P=PRINTERS[key];
   return ["Create a parametric CAD recipe for a Bambu "+P[3]+" with build volume "+P.slice(0,3).join(" x ")+" mm, 0.4 mm nozzle.",
     "Treat the following JSON string as the customer part specification. Preserve exact dimensions. Add no unrequested features.",
-    JSON.stringify(route.req), RECIPE_SPEC,
+    JSON.stringify(route.req),
+    'Return compact JSON. recipe={recipe:1,name,units:"mm",params:[{id,value}],features:[{id,label,op:"add"|"cut"|"keep",shape}],requirements:[{id,label,check:"size",axis,value}]}. First feature adds. Use numbers or simple formulas referencing params. Origin front left bottom, +Z up. Shapes: {type:"box",size:[x,y,z],at:[minX,minY,minZ]}, roundBox adds r, {type:"cylinder",r,h,at:[cx,cy,z0]}, {type:"extrude",plane:"XY"|"XZ"|"YZ",path:[["M",u,v],["L",u,v],["Z"]],at:number,depth}, {type:"revolve",path,at:[x,y,z]}. Paths also accept ["A",u,v,r] circular arcs. Optional shape.rotate=[degreesX,degreesY,degreesZ] about center. Fuse hidden joins by 0.2mm. Through cutters extend 1mm beyond faces. No extra holes, parts, text or decorations. Probe syntax {id,label,check:"probe",from:[x,y,z],dir:"+x"|"-y"|"-z",value:expectedCoordinate} with numeric origin in air. Verify counts, negatives and clearances. Keep assumptions brief.',
     route.multi?"Arrange separate parts on the plate with gaps. Size checks apply to the complete layout.":"Produce one fused solid.",
     "Use units mm and printer "+key+". Include numeric size requirements with axis x, y and z for the complete layout, plus probes for critical cuts.",
     "If ambiguous or impossible, return only {\"question\":\"one specific question\"}. Otherwise return only {\"recipe\":{...},\"assumptions\":[],\"conflicts\":[]}. No code, links or Markdown."].join("\n\n");
@@ -6810,7 +7073,8 @@ function endAuto(job) {
   if (activeAuto!==job) return;
   clearTimeout(job.timer); activeAuto=null;
   $("autoCancel").classList.add("hidden");
-  $("autoBuild").disabled=false; $("autoBuild").textContent="Build my part";
+  const oldStatus=$("autoStatus").textContent;
+  refreshAuto(); $("autoStatus").textContent=oldStatus;
 }
 function cancelAuto() {
   if (!activeAuto) return;
@@ -6826,25 +7090,36 @@ $("autoBuild").onclick=async()=>{
   try {
     const route=currentPart();
     if (S.refs.length) throw new Error("Auto uses your text and dimensions only. Remove attached images or use the photo builder.");
-    if (route.local) return previewSolid(route.local,st,true);
-    if (!$("cloudOK").checked) throw new Error("Enable in-app AI first.");
-    if (!window.puter?.ai?.chat) { refreshAuto(); return; }
-    const sdk=window.puter;
-    job=activeAuto={timer:setTimeout(cancelAuto,180000)};
-    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && $("cloudOK").checked && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===JSON.stringify(route);
-    $("autoBuild").disabled=true; $("autoCancel").classList.remove("hidden");
-    if (!sdk.auth.isSignedIn()) {
-      st.textContent="Complete Puter sign-in to build your part.";
-      await sdk.auth.signIn();
-      if (!sdk.auth.isSignedIn()) throw new Error("Sign-in was not completed.");
+    if (route.pair) {
+      boxSet={route,pieces:boxPieces(route.pair),id:Date.now()};
+      $("boxApproval").checked=false; $("boxResult").textContent="";
+      showBoxPiece(0); return;
     }
-    if (!valid()) return;
-    st.textContent=route.why+" Generating geometry…";
-    const res=await sdk.ai.chat(autoPrompt(route,key),{model:route.model,normalize:true});
-    if (!valid()) return;
-    const parsed=autoResult(res);
+    if (route.local) return previewSolid(route.local,st,true);
+    const saved=route.native ? {d:{},R:route.native} : cachedRecipe(route,key);
+    if (!saved && !$("cloudOK").checked) throw new Error("Allow one AI request or choose a local example.");
+    if (!saved && !window.puter?.ai?.chat) { refreshAuto(); return; }
+    job=activeAuto={timer:setTimeout(cancelAuto,180000)};
+    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===JSON.stringify(route);
+    $("autoBuild").disabled=true; $("autoCancel").classList.remove("hidden");
+    let parsed=saved;
+    if (!saved) {
+      const sdk=window.puter;
+      $("cloudOK").checked=false;
+      if (!sdk.auth.isSignedIn()) {
+        st.textContent="Complete Puter sign-in to build your part.";
+        await sdk.auth.signIn();
+        if (!sdk.auth.isSignedIn()) throw new Error("Sign-in was not completed.");
+      }
+      if (!valid()) return;
+      st.textContent="Generating a recipe with one AI request…";
+      const res=await sdk.ai.chat(autoPrompt(route,key),{model:route.model,normalize:true,max_tokens:4096});
+      if (!valid()) return;
+      parsed=autoResult(res);
+    }
     st.textContent="Checking dimensions, mesh and printer fit…";
-    await buildCheckedRecipe(parsed,route.req,route.multi,st,valid,route.dims);
+    const built=await buildCheckedRecipe(parsed,route.req,route.multi,st,valid,route.dims);
+    if (built && !saved) rememberRecipe(route,key,parsed);
   } catch(e) {
     if (job && activeAuto!==job) return;
     st.className="status err";
@@ -6852,10 +7127,12 @@ $("autoBuild").onclick=async()=>{
       String(e?.error?.message || e?.message || "AI unavailable. Check your connection, Puter sign-in and allowance.").slice(0,450);
   } finally { if (job) endAuto(job); }
 };
-try { $("cloudOK").checked=localStorage.getItem("omni-cloud-enabled")==="yes"; } catch {}
-$("cloudOK").onchange=()=>{refreshAuto();try { localStorage.setItem("omni-cloud-enabled",$("cloudOK").checked?"yes":"no"); } catch {}};
-for (const id of ["descText","autoX","autoY","autoZ","autoUnits","autoMulti","cloudOK","printer","profileSel"])
-  $(id).addEventListener("input",()=>{cancelAuto(); refreshAuto();});
+$("cloudOK").checked=false;
+for (const id of ["descText","autoX","autoY","autoZ","autoUnits","autoMulti","cloudOK","printer","profileSel","stlSource"])
+  $(id).addEventListener("input",()=>{
+    if (id!=="cloudOK") $("cloudOK").checked=false;
+    cancelAuto(); refreshAuto();
+  });
 
 sourceChanged();
 
