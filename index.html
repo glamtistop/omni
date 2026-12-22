@@ -323,9 +323,9 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f">Units<select id="autoUnits"><option value="mm">mm</option><option value="in">in</option><option value="cm">cm</option></select></label>
         </div>
         <p class="note">Enter overall dimensions above or include them in your description. For a flat part, Z is thickness.</p>
-        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · dimensions apply to the full print layout</label>
+        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · full print layout size except fitted boxes, which use closed size</label>
         <details><summary>Examples that use 0 AI credits</summary>
-          <p class="note">Enter your overall size above. Try “Round keychain with 4 mm top center hole”, “Tray with 3 equal compartments, 2 mm walls and 3 mm floor” or “Base with centered slot 74.6 x 4.5 mm, 9 mm deep, 12° back”. Slot width is the opening across the top.</p>
+          <p class="note">Try “10 × 5 × 4 inches a box to place perfume that opens and closes” for a two-piece fitted box. For other parts, enter your size above and try “Round keychain with 4 mm top center hole”, “Tray with 3 equal compartments, 2 mm walls and 3 mm floor” or “Base with centered slot 74.6 x 4.5 mm, 9 mm deep, 12° back”. Slot width is the opening across the top.</p>
         </details>
         <p id="autoRoute" class="status" aria-live="polite"></p>
         <div id="cloudInfo" class="hidden">
@@ -499,6 +499,15 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       </div>
     </div>
     <div class="card" style="padding:12px 14px"><div class="specs" id="specs"></div></div>
+    <div id="boxPanel" class="card hidden" style="padding:14px">
+      <h3 class="sub">Fitted box · two printable pieces</h3>
+      <p class="note" id="boxSummary"></p>
+      <div class="btns"><button class="btn" id="boxBase">View base</button><button class="btn" id="boxLid">View lid</button></div>
+      <p class="note">Switching pieces resets edits to the original size. Export individual edits separately.</p>
+      <label class="check"><input type="checkbox" id="boxApproval"> I approve both original parts at the stated sizes</label>
+      <button class="btn primary" id="boxZip">Download both original STLs · ZIP</button>
+      <p id="boxResult" role="status"></p>
+    </div>
     <div class="card change" style="padding:12px 14px">
       <label class="f" for="chgText">Change it · no credits
         <textarea id="chgText" rows="2" placeholder='e.g. make it 80 mm wide and 5 mm thick, text "Mia" at the bottom in script, pink filament, add a key ring hole'></textarea>
@@ -3978,6 +3987,7 @@ function pinUi() {
   }
 }
 function startModel(spec, dims, lock, driver, viaOutline) {
+  $("boxPanel").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
   S.approval = null; if (typeof RV !== "undefined") RV.sheet = null;
   if (S.box && S.box.on && spec.kind !== "stl") dims = { x: S.box.x, y: S.box.y, z: S.box.z };
   histButtons(); if (spec.kind !== "stl") S.draft = $("protoMode").checked; S.draftMs = null; S.base = null; S.surf = null; S.lastPreview = null; S.spec = spec; S.dims = { ...dims }; S.dims0 = { ...dims }; S.lock = lock; S.driver = driver || "x"; S.surfSel = "top"; S.keepW = 0;
@@ -5388,6 +5398,16 @@ function solidSTL(plan) {
   function cap(A,h,up) {
     A.forEach((p,i)=>{ const q=A[(i+1)%A.length]; T.push(a,b,h,...(up?p:q),h,...(up?q:p),h); });
   }
+  if (plan.seat) {
+    const {seat,rim,cap:h}=plan, lipOuter=rect(seat), lipInner=rect(seat+rim);
+    cap(outer,0,false);
+    band(outer,0,outer,h);
+    band(outer,h,lipOuter,h);
+    band(lipOuter,h,lipOuter,z);
+    band(lipOuter,z,lipInner,z);
+    band(lipInner,z,lipInner,h);
+    cap(lipInner,h,true);
+  } else {
   band(outer,0,outer,z);
   if (!bore) cap(outer,0,false);
   if (inner) {
@@ -5395,9 +5415,11 @@ function solidSTL(plan) {
     band(inner,z,inner,floor || 0);
     if (tray) cap(inner,floor,true); else band(inner,0,outer,0);
   } else cap(outer,z,true);
+  }
   const st = parseSTL(stlBinary(new Float32Array(T)).buffer);
   const v = validateMesh(st.tris,true);
-  const expected = (round ? Math.PI*a*b : x*y)*z - (tray ? (x-2*wall)*(y-2*wall)*(z-floor) : bore ? Math.PI*bore*bore*z/4 : 0);
+  const areaAt=d=>(x-2*d)*(y-2*d);
+  const expected = plan.seat ? x*y*plan.cap + (z-plan.cap)*(areaAt(plan.seat)-areaAt(plan.seat+plan.rim)) : (round ? Math.PI*a*b : x*y)*z - (tray ? (x-2*wall)*(y-2*wall)*(z-floor) : bore ? Math.PI*bore*bore*z/4 : 0);
   if (!v.ok || v.shells!==1 || v.inverted || v.degenerate || Math.abs(v.volume-expected)>expected*0.001 ||
       [x,y,z].some((d,i)=>Math.abs(d-st.nat["xyz"[i]])>0.001))
     throw new Error("STL failed its closed-solid, size or volume check. Try larger features.");
@@ -6879,10 +6901,84 @@ function verifyCuts(R,T) {
   }
 }
 
+// A fitted box uses assembled dimensions. Base and lid print on separate plates.
+function fittedBox(raw,fields,printer) {
+  let text=raw.toLowerCase().replace(/\b(?:perfeume|perfume|perfum|cologne|fragrance|perfumes|perfume bottles?|gift|keepsake|storage|jewelry)\b/g," ")
+    .replace(/[×]/g,"x").replace(/\bby\b/g,"x").replace(/["″]/g," in ").replace(/\binch(?:es)?\b/g,"in")
+    .replace(/\b(?:millimeters?|millimetres?)\b/g,"mm").replace(/\s+/g," ").trim();
+  if (!/\bbox\b/.test(text) || !/\b(?:lid|opens?|closes?|cover|lift[ -]?off)\b/.test(text) || /\b(?:no|without)\s+(?:a\s+)?(?:lid|cover)\b|\bopen(?: top)? box\b(?!.*\b(?:lid|closes?)\b)/.test(text)) return;
+  const unit=(n,u)=>+(+n*(u==="in"?25.4:u==="cm"?10:1)).toFixed(5);
+  let dims=fields;
+  const group=/(?:^|\s)(\d*\.?\d+)\s*(mm|in|cm)?\s*x\s*(\d*\.?\d+)\s*(mm|in|cm)?\s*x\s*(\d*\.?\d+)\s*(mm|in|cm)?(?=\s|[,.;:]|$)/;
+  const m=text.match(group);
+  if (m) {
+    if ((m[2]||m[4]) && !m[6]) throw new Error("Put the shared unit after the last size.");
+    const stated=[unit(m[1],m[2]||m[6]),unit(m[3],m[4]||m[6]),unit(m[5],m[6])];
+    if (dims && dims.some((v,i)=>Math.abs(v-stated[i])>0.001)) throw new Error("The box sizes in your description and fields don’t match.");
+    dims=stated; text=text.replace(group," ");
+  }
+  text=text.replace(/[,;:](?!\d)|\.$/g," ").replace(/\s+/g," ");
+  const measure=(label,fallback)=>{
+    const v="(\\d*\\.?\\d+)\\s*(mm|cm|in)\\b";
+    const match=text.match(new RegExp("(?:^|\\s)"+v+"\\s*(?:"+label+")\\b")) || text.match(new RegExp("\\b(?:"+label+")\\s*"+v));
+    if (!match) return fallback;
+    text=text.replace(match[0]," ");
+    return unit(match[1],match[2]);
+  };
+  const wall=measure("walls?(?: thickness)?",2.4), floor=measure("floor|bottom",2.4), cap=measure("lid thickness|lid plate",2.4), gap=measure("clearance(?: per side)?",0.35), lip=measure("lip height|lip depth",6);
+  const left=text.replace(/\b(?:can you|i need|i want|please|make|build|design|generate|create|me|box|rectangular|stl|3d|printed|a|an|the|to|put|place|hold|store|in|inside of it|my|bottles?|that|which|will|can|opens?|closes?|closed|opening|closing|and|with|for|lift[ -]?off|removable|fitted|matching|lid|cover|lip|overall|external|outside|size|dimensions|long|wide|tall)\b/g," ").trim();
+  if (left) return;
+  if (!dims) throw new Error("Enter the closed box width, depth and height. Example: 10 × 5 × 4 inches.");
+  const [x,y,z]=dims, rim=1.6, seat=wall+gap, body=z-cap;
+  if (Math.min(wall,floor,cap,rim,lip)<0.8 || gap<0.1 || gap>2 || Math.min(x,y)<=2*(seat+rim) || body<=floor+lip)
+    throw new Error("The box needs room for the floor and lid lip. Use at least 0.8 mm material and 0.1–2 mm clearance per side.");
+  if (x>printer[0] || y>printer[1] || Math.max(body,cap+lip)>printer[2])
+    throw new Error("Each box piece must fit the selected printer. Try a larger printer or swap X and Y.");
+  const fmt=values=>values.map(v=>+v.toFixed(4)).join(" × ");
+  const why="0 credits · Fitted lift-off lid · closed "+fmt(dims)+" mm. Interior "+fmt([x-2*wall,y-2*wall,body-floor])+" mm. Clear space below lip "+fmt([x-2*wall,y-2*wall,body-floor-lip])+" mm. Walls "+wall+" mm, floor "+floor+" mm, lid "+cap+" mm, lip "+lip+" mm, clearance "+gap+" mm per side. Print separately."+
+    (Math.min(printer[0]-x,printer[1]-y)<6?" Tight bed fit. Check the slicer for exclusion zones and brim space.":"");
+  return {pair:{x,y,z,wall,floor,cap,lip,gap,rim},why,req:raw};
+}
+function boxPieces(p) {
+  const {x,y,z,wall,floor,cap,lip,gap,rim}=p;
+  const base=solidSTL({kind:"Box-base",x,y,z:z-cap,tray:true,wall,floor});
+  const lid=solidSTL({kind:"Box-lid",x,y,z:cap+lip,seat:wall+gap,rim,cap});
+  if (Math.abs(base.nat.z+lid.nat.z-lip-z)>0.001) throw new Error("Closed height check failed.");
+  return [base,lid];
+}
+let boxSet=null;
+function showBoxPiece(i) {
+  const {route,pieces}=boxSet, st=pieces[i];
+  resetDesignStyle(); S.stl={...st,tris:st.tris.slice()}; S.draft=false; S.artImg=null; S.design=null; S.snap=null;
+  $("ltText").value=""; setMode("contain"); $("pRot").value=0;
+  const dims={}; for (const k of ["x","y","z"]) dims[k]=+st.nat[k].toFixed(5);
+  startModel({kind:"stl",product:"custom",descName:st.name,request:route.req,understood:route.why,precisionSolid:true,boxSession:boxSet.id},dims,true,"x");
+  S.surfSel="auto";
+  $("boxSummary").textContent=(i?"Lid · flat face down, lip up. ":"Base · opening up. ")+route.why;
+  $("boxPanel").classList.remove("hidden");
+}
+$("boxBase").onclick=()=>showBoxPiece(0);
+$("boxLid").onclick=()=>showBoxPiece(1);
+$("boxZip").onclick=async()=>{
+  const st=$("boxResult");
+  try {
+    if (!boxSet || !$("boxApproval").checked) throw new Error("Review and approve the original pair first.");
+    const P=PRINTERS[$("printer").value], files=boxSet.pieces.map(s=>{
+      if (["x","y","z"].some((k,i)=>s.nat[k]>P[i]+0.001)) throw new Error("Check the selected printer size.");
+      return {name:s.name+".stl",data:stlBinary(s.tris)};
+    });
+    files.push({name:"Print-notes.txt",data:boxSet.route.why+"\nBase opening up. Lid flat face down, lip up. Verify fit with your material before production."});
+    const result=await saveFile("Fitted-box.zip",zip(files));
+    st.textContent=result==="saved"?"Download started for both original STLs.":"Download unavailable. Try again.";
+  } catch (e) { st.textContent=e.message; }
+};
+
 function routePart(text, dims, multi, printer) {
   if (!text || text.length>3600) throw new Error("Describe your part in 1 to 3,600 characters.");
   if (dims && dims.some((v,i)=>!Number.isFinite(v) || v<0.2 || v>printer[i]+1e-6))
     throw new Error("Enter all three dimensions, at least 0.2 mm each and within "+printer.slice(0,3).join(" × ")+" mm.");
+  const pair=fittedBox(text, dims, printer);
+  if (pair) return pair;
   if (!multi) {
     let local=text.replace(/\b(?:can you|could you|i want|i need|please give me|exactly|overall|3d print|3d printed)\b/gi," ").replace(/\b(?:millimeters?|millimetres?)\b/gi,"mm").replace(/\b(?:inches|inch)\b/gi,"in").replace(/\b(?:divide[d]?|split)\s+into\s+(\d+)\s+(?:equal\s+)?(?:parts|sections|compartments)\b/gi,"$1 equal compartments").replace(/\b(two|three|four|five|six)\s+(?=(?:equal )?(?:sections|compartments|pockets)\b)/gi,(_,n)=>({two:2,three:3,four:4,five:5,six:6})[n.toLowerCase()]+" ").replace(/\s+/g," ").trim(), plan;
     const plain=local.replace(/\b(?:no|without)\s+(?:a\s+)?keychain hole\b/gi,"no hole");
@@ -6946,7 +7042,7 @@ function refreshAuto() {
   if (!$("descText").value.trim()) return;
   try {
     const route=currentPart(); st.textContent=route.why;
-    if (route.local || route.native) return;
+    if (route.pair || route.local || route.native) return;
     if (cachedRecipe(route,$("printer").value)) { st.textContent="0 credits · Reuse checked geometry for this exact request."; return; }
     $("cloudInfo").classList.remove("hidden");
     if (!$("cloudOK").checked) { btn.disabled=true; return; }
@@ -6994,6 +7090,11 @@ $("autoBuild").onclick=async()=>{
   try {
     const route=currentPart();
     if (S.refs.length) throw new Error("Auto uses your text and dimensions only. Remove attached images or use the photo builder.");
+    if (route.pair) {
+      boxSet={route,pieces:boxPieces(route.pair),id:Date.now()};
+      $("boxApproval").checked=false; $("boxResult").textContent="";
+      showBoxPiece(0); return;
+    }
     if (route.local) return previewSolid(route.local,st,true);
     const saved=route.native ? {d:{},R:route.native} : cachedRecipe(route,key);
     if (!saved && !$("cloudOK").checked) throw new Error("Allow one AI request or choose a local example.");
