@@ -2,7 +2,7 @@ const fs=require("node:fs"),assert=require("node:assert/strict"),vm=require("nod
 const html=fs.readFileSync(process.argv[2]||"index.html","utf8"),src=html.split("<script>")[1].split("</script>")[0];
 new vm.Script(src);
 const f=name=>{const start=src.indexOf("function "+name+"(");assert(start>=0,name);const line=src.slice(start,src.indexOf("\n",start));return line.trim().endsWith("}") && !line.includes("{ //") ? line : src.slice(start,src.indexOf("\n}",start)+2)};
-const api="compareBriefSize solidPlan solidSTL validateMesh buildAdj triNormal triBBox rayTri stlBinary parseSTL parseDescription readSolidReply unwrapRecipe rxValidate aiList parseReplyJson".split(" ");
+const api="crossingFaces topoStats compareBriefSize solidPlan solidSTL validateMesh buildAdj triNormal triBBox rayTri stlBinary parseSTL parseDescription readSolidReply unwrapRecipe rxValidate aiList parseReplyJson".split(" ");
 const ctx={};vm.runInNewContext("class UserError extends Error {}\n"+api.map(f).join("\n"),ctx);
 let count=0;
 for(const [desc,dims] of [
@@ -17,11 +17,19 @@ for(const [desc,dims] of [
 ...Array.from({length:100},(_,i)=>["Plate "+(10+i)+"x"+(110-i)+"x3 mm with 6 mm hole",[10+i,110-i,3]])]){
 const p=ctx.solidPlan(desc),s=ctx.solidSTL(p);
 assert(Object.values(s.nat).every((d,i)=>Math.abs(d-dims[i])<.001),desc);
-count++;
+assert.equal(ctx.crossingFaces(s.tris),false,desc); count++;
 }
 for (const t of ["tray 30x40x2 wall 2 floor 3","washer 10x2 bore 11","plate 9x8x3 fillet 4","block -2x3x4","tray 5x5x5","tube 5x5","plate 5x4x2 2 holes","block 3x4x5 height 8","block 3x4x5 with lid"]) assert.throws(()=>ctx.solidPlan(t),t);
 const {tris}=ctx.solidSTL(ctx.solidPlan("block 20x40x4"));
 for(const bad of [[],[1],tris.slice(9),[...tris,...tris.slice(0,9)],[NaN,...tris.slice(1)],[.00001,...tris.slice(1)],Array(9).fill(0)]) assert.throws(()=>ctx.stlBinary(bad));
+const moved=(x,y,z)=>tris.map((v,i)=>v+[x,y,z][i%3]);
+const pair=(...delta)=>new Float32Array([...tris,...moved(...delta)]);
+assert.equal(ctx.validateMesh(pair(20,40,4),true).pinched,1);
+assert.throws(()=>ctx.stlBinary(pair(20,40,4)));
+assert.equal(ctx.crossingFaces(pair(5,4,1)),true);
+assert.equal(ctx.crossingFaces(pair(21,0,0)),false);
+assert.equal(ctx.topoStats(tris).genus,0);
+assert.equal(ctx.topoStats(tris).area,2080);
 const p=ctx.parseDescription("rectangle 2 in x 3 cm x 4 mm no hole no nfc"); assert.equal(p.x,50.8);assert.equal(p.y,30);assert.equal(p.z,4);assert(!p.nfc&&!p.ring);
 const recipe={params:[],features:[{id:"body",shape:{type:"box",size:[2,3,4]}}],requirements:["x","y","z"].map((axis,i)=>({axis,value:i+2,check:"size"}))};
 ctx.readSolidReply("Here is JSON: "+JSON.stringify({recipe}));ctx.readSolidReply(JSON.stringify(recipe));
@@ -61,6 +69,17 @@ assert.equal(choose("flower shaped backing").model,"openai/gpt-5-mini");
 assert(choose("box",null,true).multi);
 assert.throws(()=>ctx.autoResult({message:{content:'{"question":"What diameter?"}'}}),/diameter/);
 
+for(const [,description] of html.matchAll(/data-example="([^"]+)"/g)){
+ const plan=choose(description); assert(plan.local||plan.native||plan.pair,description);
+}
+assert.equal(choose('plate 100 x 70 x 3 mm with four 4 mm mounting holes, 8 mm from each edge').native.features.length,5);
+assert.throws(()=>choose('plate 100 x 70 x 3 mm with four 8 mm through holes, 3 mm inset'));
+assert.equal(choose('box with lid 5 inches wide, 4 inches deep, 3 inches tall').pair.z,76.2);
+assert.equal(choose('a block 3 1/2 x 2 x 1/4 inches').local.includes('3.5'),true);
+assert.throws(()=>choose('a flower 80 x 50 x 3 mm',[80,50,4]));
+assert.throws(()=>ctx.inspectInstructions("four through holes",ctx.validateMesh(tris,true),false));
+assert.throws(()=>ctx.verifyCuts({requirements:[{check:"probe",dir:"bad"}]},tris));
+console.log("Example prompts, dimension parsing, point contacts, overlapping shells and mounting hole checks passed");
 const k=choose("Round keychain with 4 mm top center hole",[60,60,4]);
 assert.deepEqual([...k.native.features[1].shape.at],[30,56,-1]);
 assert.equal(choose("Round keychain with no hole",[60,60,4]).native.features.length,1);

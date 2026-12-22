@@ -9,8 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="Part Maker">
 <title>Omni Part Maker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
+<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&family=Montserrat:wght@800&family=Bebas+Neue&family=Pacifico&family=Lobster&family=Permanent+Marker&family=Fredoka:wght@600&family=Righteous&family=Bangers&family=Great+Vibes&family=Dancing+Script:wght@700&family=Black+Ops+One&family=Anton&family=Playfair+Display:wght@900&family=Baloo+2:wght@800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&family=Montserrat:wght@800&family=Bebas+Neue&family=Pacifico&family=Lobster&family=Permanent+Marker&family=Fredoka:wght@600&family=Righteous&family=Bangers&family=Great+Vibes&family=Dancing+Script:wght@700&family=Black+Ops+One&family=Anton&family=Playfair+Display:wght@900&family=Baloo+2:wght@800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* One dark workshop world: glowing create box on step 1, then a viewer + step panel split for Measure → Print. */
 :root {
@@ -263,6 +265,34 @@ body.dragging #dropOv { display: flex; }
 #autoPanel a {color:var(--accent)}
 #autoBuild {flex:1;min-height:44px}
 @media(max-width:480px){.autoSizes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Keep the prompt and measured result first, with secondary workflows on demand. */
+#scr-model {gap:14px; max-width:900px}
+#scr-model > *, .maker > *, .describe, #autoPanel, .autoSizes > * {min-width:0}
+#scr-model .hero {font-size:clamp(28px,4vw,38px);margin:4px 0}
+#scr-model .maker {border-radius:20px;box-shadow:0 10px 36px #0003;gap:12px;padding:clamp(14px,3vw,24px)}
+#scr-model .describe {gap:12px}
+#scr-model #descText {padding:13px 14px;border-radius:12px;text-align:left;border:1px solid var(--line);background:#101a1d;line-height:1.45;resize:vertical}
+#scr-model #autoPanel {gap:12px}
+#scr-model .status:empty {display:none}
+#scr-model .status {margin:0;overflow-wrap:anywhere}
+#scr-model .tools {border:1px solid var(--line);border-radius:14px;padding:12px 15px;background:#0b1316}
+#scr-model summary {cursor:pointer;font-weight:600;font-size:14px}
+#scr-model .toolgrid {display:grid;gap:12px;margin-top:14px}
+#scr-model .mvcard {margin:0}
+#scr-model .tools .sec {font-size:16px;margin:0}
+#scr-model #autoRoute:not(:empty) {padding:10px 12px;background:#112124;border-left:3px solid var(--accent);border-radius:5px}
+#scr-model #autoRoute.err {border-color:currentColor}
+#scr-model .autoSizes {gap:10px}
+#scr-model .autoSizes input, #scr-model .autoSizes select {font-size:16px;min-height:44px}
+#scr-model .quick {display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+#scr-model .quick .chip {font-size:13px;padding:7px 12px}
+#scr-model #autoBuild {font-size:16px;min-height:48px}
+#scr-model .builderSettings {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.builderSettings .f {min-width:0}
+.builderSettings select {width:100%;min-width:0}
+#meshSummary {margin:6px 0 0;overflow-wrap:anywhere}
+#meshSummary:empty {display:none}
+@media(max-width:600px){#scr-model .builderSettings{grid-template-columns:minmax(0,1fr)} #scr-model .maker {gap:10px} #scr-model .hero{font-size:26px} .stage{min-width:0}}
 body:not(.ai-on) .ai { display: none !important; }
 .credit { display: inline-block; font: 600 11px var(--font-body); letter-spacing: .04em; color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; padding: 2px 8px; vertical-align: 2px; }
 .aicard { border: 1px dashed var(--warn); border-radius: 18px; padding: 16px; display: grid; gap: 12px; background: rgba(255,179,92,.04); }
@@ -298,12 +328,12 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 <div class="restore hidden" id="updBar" role="status"><span>A new version of the app is ready. Your work is autosaved first.</span><button class="btn small primary" id="updBtn">Reload now</button></div>
 <!-- ============ 1 MODEL ============ -->
 <section id="scr-model" class="model-step">
-  <h1 class="hero">What will you create in 3D?</h1>
-  <div class="row" style="justify-content:center;gap:10px;align-items:end"><label class="f" for="profileSel" style="max-width:340px">My printer · build volume is enforced<select id="profileSel"></select></label><span class="note" id="profileNote"></span></div>
-  <label class="check proto" for="protoMode"><input type="checkbox" id="protoMode"> <span><b>Prototype first.</b> Build a fast low-res concept to look at, then tap <b>Build final</b> for the print-ready file. Downloads stay locked while it's a draft.</span></label>
+  <h1 class="hero">Create a 3D part</h1>
+
+
   <div class="maker">
     <div class="describe">
-      <label class="f" for="stlSource">Create with
+      <div class="builderSettings"><label class="f" for="profileSel">Printer<select id="profileSel"></select></label>      <label class="f" for="stlSource">Create with
         <select id="stlSource">
           <option value="auto" selected>Auto · free local builds first</option>
           <option value="local">Omni · local builder</option>
@@ -311,7 +341,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <option value="Claude">Claude · manual handoff</option>
         </select>
       </label>
-      <p class="note" id="sourceWhy" aria-live="polite">Choose Omni for standard shapes or parts with known dimensions. No AI account needed.</p>
+      </div>
+      <span id="profileNote" class="note"></span><p id="sourceWhy" class="note" aria-live="polite"></p>
       <label class="f" for="descText">Describe your part
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
@@ -322,10 +353,17 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f">Height Z<input id="autoZ" type="number" inputmode="decimal" min="0" step="any" placeholder="20"></label>
           <label class="f">Units<select id="autoUnits"><option value="mm">mm</option><option value="in">in</option><option value="cm">cm</option></select></label>
         </div>
-        <p class="note">Enter overall dimensions above or include them in your description. For a flat part, Z is thickness.</p>
-        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · full print layout size except fitted boxes, which use closed size</label>
-        <details><summary>Examples that use 0 AI credits</summary>
-          <p class="note">Try “10 × 5 × 4 inches a box to place perfume that opens and closes” for a two-piece fitted box. For other parts, enter your size above and try “Round keychain with 4 mm top center hole”, “Tray with 3 equal compartments, 2 mm walls and 3 mm floor” or “Base with centered slot 74.6 x 4.5 mm, 9 mm deep, 12° back”. Slot width is the opening across the top.</p>
+        <p class="note">Use the fields or type sizes in the prompt. Z is thickness for flat parts.</p>
+        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces on one plate · fitted boxes use closed size</label>
+        <details><summary>Try a free example</summary>
+          <div class="quick" id="quickPrompts">
+            <button class="chip" data-example="10 x 5 x 4 inches perfume box with fitted lift-off lid">Fitted box</button>
+            <button class="chip" data-example="Round keychain 60 x 60 x 4 mm with 4 mm top center hole">Keychain</button>
+            <button class="chip" data-example="Plate 100 x 70 x 3 mm with four 4 mm mounting holes, 8 mm from each edge">Mounting plate</button>
+            <button class="chip" data-example="Tray 120 x 80 x 20 mm with 3 equal compartments, 2 mm walls and 3 mm floor">Divided tray</button>
+            <button class="chip" data-example="Base 100 x 40 x 14 mm with centered slot 74.6 x 4.5 mm, 9 mm deep, 12° back">Slotted base</button>
+          </div>
+          <p class="note">Picking an example replaces your description and clears the size fields.</p>
         </details>
         <p id="autoRoute" class="status" aria-live="polite"></p>
         <div id="cloudInfo" class="hidden">
@@ -357,7 +395,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       </div>
       <p class="status" id="descParse" aria-live="polite">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole (or "hole inside" for no tab), raised edge, filament colors and "quoted text".</p>
     </div>
-    <div class="or">OR</div>
+  </div>
+  <details class="tools" id="imageTools"><summary>Images, lettering &amp; UV artwork</summary><div class="toolgrid">
     <div class="upzone" id="upZone" role="button" tabindex="0" aria-label="Upload an image">
       <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="16" height="14" rx="3"/><circle cx="14.5" cy="8.5" r="1.4"/><path d="M3 15l4.5-4.5L12 15"/><path d="M18 21v-6m-2.5 2.5L18 15l2.5 2.5"/></svg>
       <strong>Upload an image</strong>
@@ -365,7 +404,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     </div>
     <input type="file" id="upFile" accept="image/*" multiple class="hidden">
     <div class="refs" id="refRow"></div>
-    <div class="or">OR</div>
+
     <label class="f" for="nameText">Type a name or words<input type="text" id="nameText" placeholder="e.g. Liam"></label>
     <div class="opts">
       <label class="f" for="cProduct">Product<select id="cProduct"></select></label>
@@ -384,11 +423,12 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       <button class="btn" id="textBtn">Make text part</button>
     </div>
     <p class="note hidden" id="pinCreateNote"></p>
-    <p class="note">Credit-free: everything in Model, Measure, Design, Preview, Export, Print and Saved runs in your browser with no Claude AI. Parts are flat or raised-relief (2.5D) shapes from your image. Fully sculpted 360° models need a separate 3D modeling tool.</p>
-    <p class="status" id="cStatus"></p>
-  </div>
-  <section class="mvcard">
-    <h2 class="sec">3D from 2–8 photos of one object · no credits</h2>
+    <p class="note">Use a transparent image for a cutout, or choose a shape for a printed design.</p>
+
+  </div></details>
+  <p class="status" id="cStatus" role="status"></p>
+  <details class="tools"><summary>3D from multiple photos</summary><div class="toolgrid">  <section class="mvcard">
+  <label class="check proto" for="protoMode"><input type="checkbox" id="protoMode"> <span><b>Prototype first.</b> Build a fast low-res concept to look at, then tap <b>Build final</b> for the print-ready file. Downloads stay locked while it's a draft.</span></label>
     <p class="note">Photograph the object straight-on from different sides (front, side, back, top…) on a plain background. The app carves a solid 3D shape that matches every outline. Best for objects without deep hollows; you can then print on any face.</p>
     <div class="btns"><button class="btn" id="mvPick">Add photos</button></div>
     <input type="file" id="mvFiles" accept="image/*" multiple class="hidden">
@@ -396,9 +436,9 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <div class="row"><label class="f" for="mvH">Real height of the object<span class="unit" data-unit="mm"><input type="number" id="mvH" min="5" max="400" step="1" value="60"></span></label></div>
     <div class="btns"><button class="btn" id="mvDraft" disabled>Quick draft</button><button class="btn primary" id="mvFinal" disabled>Build full model</button></div>
     <p class="status" id="mvStatus"></p>
-  </section>
-  <div class="starts">
-    <h2 class="sec">Or start from a model</h2>
+  </section></div></details>
+ <details class="tools"><summary>Import STL or start with a shape</summary><div class="toolgrid">  <div class="starts">
+
     <div class="chips" id="shapeStarts">
       <button class="chip" data-shape="rect">Rectangle plate</button>
       <button class="chip" data-shape="rounded">Rounded plate</button>
@@ -411,20 +451,20 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
       <button class="chip" id="stlBtn">Import STL…</button>
     </div>
     <input type="file" id="stlFile" accept=".stl,model/stl" class="hidden">
-  </div>
-  <section class="mvcard" id="recipeCard">
-    <h2 class="sec">Precision builder · built from a recipe · no credits</h2>
-    <p class="note">For furniture, stands, shelves, trays and other real 3D parts. A recipe is a written list of exact dimensions and named features (add, cut, keep), built as a watertight solid in millimetres. Change a dimension later and only the affected features rebuild.</p>
+  </div></div></details>
+ <details class="tools"><summary>Templates &amp; custom recipes</summary><div class="toolgrid">  <section class="mvcard" id="recipeCard">
+
+    <p class="note">Start from a template or load a JSON recipe. Change supported dimensions after you build.</p>
     <div class="row"><label class="f" for="rcTpl">Recipe<select id="rcTpl"></select></label></div>
     <div class="btns"><button class="btn primary" id="rcBuild">Build from recipe</button><button class="btn" id="rcImport">Import recipe .json</button></div>
     <input type="file" id="rcFile" accept=".json,application/json" class="hidden">
     <details class="help"><summary>Paste a recipe</summary><textarea id="rcPaste" rows="6" placeholder='{"recipe":1,"name":"…","params":[…],"features":[…]}' style="width:100%"></textarea><div class="btns"><button class="btn small" id="rcPasteGo">Build pasted recipe</button></div></details>
     <p class="status" id="rcStatus"></p>
     <div class="rxextras hidden" id="rcExtras"></div>
-  </section>
-  <section class="mvcard" id="matchCard">
-    <h2 class="sec">Match a photo · exact prompt · no credits in this app</h2>
-    <p class="note">Add a reference photo and say what it is, its real size and any names. The app reads the photo's colors and proportions on your device and writes a complete build prompt. Send it to Claude chat with the photo, then paste Claude's reply into <b>Paste a recipe</b> above: the app builds the exact STL and lists the Omni print prompts, filament colors and assembly steps.</p>
+  </section></div></details>
+ <details class="tools"><summary>Match a reference photo</summary><div class="toolgrid">  <section class="mvcard" id="matchCard">
+
+    <p class="note">Create a prompt from a photo and measurements. Use it in your preferred chat, then paste the reply under Templates &amp; custom recipes.</p>
     <div class="btns"><button class="btn" id="pmPick">Add reference photo</button></div>
     <input type="file" id="pmFile" accept="image/*" class="hidden">
     <div class="pmrow" id="pmRow"></div>
@@ -443,12 +483,12 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <div class="btns"><button class="btn primary" id="pmMake">Write the prompt</button><button class="btn" id="pmCopy" disabled>Copy prompt</button><button class="btn" id="pmShare" disabled>Share prompt + photo</button></div>
     <p class="status" id="pmStatus"></p>
     <textarea id="pmOut" rows="8" readonly class="hidden" aria-label="Generated prompt" style="width:100%"></textarea>
-  </section>
+  </section></div></details>
   <section class="aicard ai">
     <h2 class="sec" style="margin:0">AI assist <span class="credit">Uses Claude credits</span></h2>
     <p class="note">Optional. Describe an idea and Claude draws 3 design options, using any uploaded images as references. Each Generate uses about 3 Claude requests.</p>
     <label class="hidden" for="prompt">Describe your idea</label>
-    <textarea id="prompt" rows="3" placeholder="Describe your idea">Backpack-shaped bag tag for Liam: a blue kid's backpack with a green dinosaur on the front pocket and his name on the front, 3 inches tall</textarea>
+    <textarea id="prompt" rows="3" placeholder="Describe your idea"></textarea>
     <div class="row"><label class="f" for="aiMode">Design mode<select id="aiMode"><option value="strict">Strict · no creative deviations</option><option value="creative">Creative · explore looks where the brief is silent</option><option value="reference">Reference accuracy · follow my images</option></select></label></div>
     <p class="note" id="aiModeNote"></p>
     <div class="btns"><button class="btn primary" id="aiRecipeBtn">Write a precision recipe · 3D part · uses credits</button><button class="btn" id="genBtn">Generate 3 flat designs · uses credits</button></div>
@@ -498,7 +538,8 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <div class="busy" id="busy">updating…</div>
       </div>
     </div>
-    <div class="card" style="padding:12px 14px"><div class="specs" id="specs"></div></div>
+    <div class="card" style="padding:12px 14px"><div class="specs" id="specs"></div><p id="meshSummary" class="status" role="status"></p>
+    <div id="fastReview" class="btns hidden" style="margin-top:8px"><button class="btn small" id="editBrief">Edit prompt</button><button class="btn small primary" id="reviewStl">Review STL</button></div></div>
     <div id="boxPanel" class="card hidden" style="padding:14px">
       <h3 class="sub">Fitted box · two printable pieces</h3>
       <p class="note" id="boxSummary"></p>
@@ -1791,12 +1832,39 @@ async function genBase() {
 function buildAdj(tris, exact = false) {
   const nt = tris.length / 9, vid = new Int32Array(nt * 3), map = new Map(); let nv = 0;
   for (let i = 0; i < nt * 3; i++) { const k = exact ? tris[i*3]+','+tris[i*3+1]+','+tris[i*3+2] : Math.round(tris[i * 3] * 1000) + "," + Math.round(tris[i * 3 + 1] * 1000) + "," + Math.round(tris[i * 3 + 2] * 1000); let v = map.get(k); if (v === undefined) { v = nv++; map.set(k, v); } vid[i] = v; }
+  // A map value is a first half-edge, -1 for a pair, or -2 for a non-manifold edge.
+  let open=0, nonman=0, flip=0;
   const nbr = new Int32Array(nt * 3).fill(-1), em = new Map();
   for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
     const a = vid[t * 3 + e], b = vid[t * 3 + (e + 1) % 3], key = a < b ? a * nv + b : b * nv + a, o = em.get(key);
-    if (o === undefined) em.set(key, t * 3 + e); else if (o >= 0) { nbr[t * 3 + e] = (o / 3) | 0; nbr[o] = t; em.set(key, -1); }
+    if (o===undefined) { em.set(key,t*3+e); open++; }
+    else if (o>=0) {
+      open--; if (vid[o]===a) flip++;
+      nbr[t*3+e]=Math.floor(o/3); nbr[o]=t; em.set(key,-1);
+    } else if (o===-1) {
+      nonman++; em.set(key,-2);
+
+    }
   }
-  return { vid, nbr, nt, nv };
+  // In a closed surface the incident triangles at a vertex must form one fan.
+  // Traversing the outgoing half-edge around each vertex detects point-only joins.
+  let pinched=0;
+  if (exact && !open && !nonman && !flip) {
+    const seen=new Uint8Array(3*nt), fans=new Uint8Array(nv);
+    for (let i=0;i<seen.length;i++) {
+      if (seen[i]) continue;
+      const v=vid[i];
+      if (fans[v]===1) pinched++;
+      if (fans[v]<2) fans[v]++;
+      let h=i;
+      while(!seen[h]) {
+        seen[h]=1;
+        const j=3*nbr[h];
+        h=vid[j]===v?j:vid[j+1]===v?j+1:j+2;
+      }
+    }
+  }
+  return {vid,nbr,nt,nv,edges:em.size,open,nonman,flip,pinched};
 }
 function triNormal(T, i) {
   const o = i * 9, ux = T[o + 3] - T[o], uy = T[o + 4] - T[o + 1], uz = T[o + 5] - T[o + 2], vx = T[o + 6] - T[o], vy = T[o + 7] - T[o + 1], vz = T[o + 8] - T[o + 2];
@@ -1917,16 +1985,18 @@ function rayTri(px, py, pz, d, T, o) {
   return f * (e2x * qx + e2y * qy + e2z * qz) > 1e-7;
 }
 function validateMesh(T, exact = false) {
-  const nt0 = T.length / 9, keep = [];
-  for (let i = 0; i < nt0; i++) if (triNormal(T, i)[3] > 1e-9) keep.push(i);
-  const C = new Float32Array(keep.length * 9); keep.forEach((t, k) => { for (let j = 0; j < 9; j++) C[k * 9 + j] = T[t * 9 + j]; });
-  const nt = keep.length, adj = buildAdj(C, exact), em = new Map();
-  for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
-    const a = adj.vid[t * 3 + e], b = adj.vid[t * 3 + (e + 1) % 3]; if (a === b) continue;
-    const key = a < b ? a * adj.nv + b : b * adj.nv + a, r = em.get(key) || [0, 0]; r[0]++; if (a < b) r[1]++; em.set(key, r);
-  }
-  let open = 0, nonman = 0, flip = 0;
-  for (const [, r] of em) { if (r[0] === 1) open++; else if (r[0] > 2) nonman++; else if (r[1] !== 1) flip++; }
+  const nt0=T.length/9, keep=[]; let area=0;
+  for (let i=0;i<nt0;i++) { const a=triNormal(T,i)[3]; if (a>1e-9) { keep.push(i); area+=a; } }
+  const C=new Float32Array(keep.length*9);
+  if (keep.length===nt0) C.set(T);
+  else keep.forEach((t,k)=>{for (let j=0;j<9;j++) C[k*9+j]=T[t*9+j];});
+  const nt=keep.length, adj=buildAdj(C,exact), {open,nonman,flip,pinched}=adj;
+
+
+
+
+
+
   // shells via face adjacency
   const par = new Int32Array(nt).map((_, i) => i), find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
   for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) { const n = adj.nbr[t * 3 + e]; if (n >= 0) { const a = find(t), b = find(n); if (a !== b) par[a] = b; } }
@@ -1941,7 +2011,8 @@ function validateMesh(T, exact = false) {
   // safe repair: flip shells whose volume is negative
   if (inverted.length) { const inv = new Set(inverted); for (let t = 0; t < nt; t++) if (inv.has(find(t))) { const o = t * 9; for (let j = 0; j < 3; j++) { const tmp = C[o + 3 + j]; C[o + 3 + j] = C[o + 6 + j]; C[o + 6 + j] = tmp; } } }
   const volume = shells.reduce((a, s) => a + (cav.has(s[0]) ? s[1] : Math.abs(s[1])), 0);
-  return { triangles: nt0, degenerate: nt0 - nt, open, nonman, flip, shells: shells.length, inverted: inverted.length, cavities: cavities.length, volume, clean: C, ok: nt >= 4 && Number.isFinite(volume) && volume > 0 && open === 0 && nonman === 0 && flip === 0 };
+  const flatShells=shells.filter(([,v])=>!Number.isFinite(v)||Math.abs(v)<1e-12).length;
+  return { vertices:adj.nv, edges:adj.edges, area, pinched, flatShells, triangles: nt0, degenerate: nt0 - nt, open, nonman, flip, shells: shells.length, inverted: inverted.length, cavities: cavities.length, volume, clean: C, ok: !pinched && !flatShells && nt >= 4 && Number.isFinite(volume) && volume > 0 && open === 0 && nonman === 0 && flip === 0 };
 }
 // 2D check that outline loops never cross themselves or each other (the extruded solid then has no self-intersections)
 function loopsIntersect(loops) {
@@ -2193,7 +2264,7 @@ function runChecks() {
     if (S.thin && S.thin.area > 0) out.push(["bad", `${S.thin.area.toFixed(1)} mm² of the outline is narrower than ${minW.toFixed(1)} mm (red in Print image). Make it bigger or add rim.`]);
     else out.push(["ok", `No parts of the outline are thinner than ${minW.toFixed(1)} mm for a ${noz} mm nozzle.`]);
   }
-  if (S.mcheck && S.mcheck.key && S.mcheck.key.startsWith(allTris().length + ":")) { const c = S.mcheck; if (!c.topo.watertight) out.push(["bad", `The mesh isn't watertight (${c.topo.open} open, ${c.topo.nonman} non-manifold edges). Bambu Studio may repair it, but check the result.`]); if (c.wall.thinShare > 0.001) out.push(["warn", `Some walls are only ${c.wall.min.toFixed(2)} mm thick, under ${c.minWall.toFixed(1)} mm for your nozzle. Turn on Show thin walls in Inspect to see where.`]); }
+  if (S.mcheck?.source===allTris() && S.mcheck.key===$("nozzle").value) { const c = S.mcheck; if (!c.topo.watertight) out.push(["bad", `The mesh isn't watertight (${c.topo.open} open, ${c.topo.nonman} non-manifold edges). Bambu Studio may repair it, but check the result.`]); if (c.wall.thinShare > 0.001) out.push(["warn", `Some walls are only ${c.wall.min.toFixed(2)} mm thick, under ${c.minWall.toFixed(1)} mm for your nozzle. Turn on Show thin walls in Inspect to see where.`]); }
   if (S.raisedThin > 0) out.push(["warn", `Some raised lettering is narrower than ${minW.toFixed(1)} mm and may not print cleanly. Use a bolder font or larger text.`]);
   if ($("fStyle").value === "relief" && (+$("fStep").value || 0) < 0.4) out.push(["warn", "Relief steps under 0.4 mm are only one or two layers tall and may barely show."]);
   if (S.surf) {
@@ -2236,19 +2307,39 @@ function renderChecks() {
    ========================================================= */
 function modelCenter() { const b = triBBox(S.base.tris); return [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2]; }
 function transformMatrix() {
+  const source=allTris(), key=[S.rot.x,S.rot.y,S.rot.z,S.pos.x,S.pos.y,S.pos.z].join("|");
+  if (plateTransform?.source===source && plateTransform.key===key) return plateTransform.matrix.clone();
   const c = modelCenter(), m = new THREE.Matrix4(), e = new THREE.Euler(S.rot.x * Math.PI / 180, S.rot.y * Math.PI / 180, S.rot.z * Math.PI / 180, "XYZ");
   const all = allTris(); m.makeRotationFromEuler(e);
   const T0 = new THREE.Matrix4().makeTranslation(-c[0], -c[1], -c[2]); m.multiply(T0);
   // after rotation: find min z and xy center to place
   const v = new THREE.Vector3(); let b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
-  for (let i = 0; i < all.length; i += 3) { v.set(all[i], all[i + 1], all[i + 2]).applyMatrix4(m); b = [Math.min(b[0], v.x), Math.min(b[1], v.y), Math.min(b[2], v.z), Math.max(b[3], v.x), Math.max(b[4], v.y), Math.max(b[5], v.z)]; }
+  for (let i=0;i<all.length;i+=3) {
+    v.set(all[i],all[i+1],all[i+2]).applyMatrix4(m);
+    b[0]=Math.min(b[0],v.x); b[1]=Math.min(b[1],v.y); b[2]=Math.min(b[2],v.z);
+    b[3]=Math.max(b[3],v.x); b[4]=Math.max(b[4],v.y); b[5]=Math.max(b[5],v.z);
+  }
   const P = new THREE.Matrix4().makeTranslation(S.pos.x - (b[0] + b[3]) / 2, S.pos.y - (b[1] + b[4]) / 2, S.pos.z - b[2]);
-  return P.multiply(m);
+  const matrix=P.multiply(m);
+  plateTransform={source,key,matrix};
+  return matrix.clone();
 }
-function allTris() { const a = S.base.tris, f = S.feat || new Float32Array(0); if (!f.length) return a; const o = new Float32Array(a.length + f.length); o.set(a); o.set(f, a.length); return o; }
+// Geometry buffers are replaced on rebuild. Reuse the combined buffer across viewer and checks.
+let joinedMesh=null, plateTransform=null;
+function allTris() {
+  const a=S.base.tris, f=S.feat;
+  if (!f?.length) { joinedMesh=null; return a; }
+  if (joinedMesh?.a===a && joinedMesh.f===f) return joinedMesh.tris;
+  const tris=new Float32Array(a.length+f.length); tris.set(a); tris.set(f,a.length);
+  joinedMesh={a,f,tris}; return tris;
+}
 function worldTrisFrom(a) { const m = transformMatrix(), o = new Float32Array(a.length), v = new THREE.Vector3(); for (let i = 0; i < a.length; i += 3) { v.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(m); o[i] = v.x; o[i + 1] = v.y; o[i + 2] = v.z; } return o; }
 function worldTris() { const m = transformMatrix(), a = allTris(), o = new Float32Array(a.length), v = new THREE.Vector3(); for (let i = 0; i < a.length; i += 3) { v.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(m); o[i] = v.x; o[i + 1] = v.y; o[i + 2] = v.z; } return o; }
-function worldBBox() { return triBBox(worldTris()); }
+function worldBBox() {
+  transformMatrix();
+  if (!plateTransform.bounds) plateTransform.bounds=triBBox(worldTris());
+  return plateTransform.bounds.slice();
+}
 
 /* =========================================================
    3D viewer
@@ -2859,11 +2950,11 @@ $("mvDraft").onclick = () => mvGo(true); $("mvFinal").onclick = () => mvGo(false
 /* =========================================================
    Model check: topology stats, watertight, wall thickness (sampled ray casts on a uniform grid)
    ========================================================= */
-function topoStats(T) {
-  const v = validateMesh(T), adj = buildAdj(v.clean), F = adj.nt, E = new Set(); let area = 0;
-  for (let t = 0; t < F; t++) { for (let e = 0; e < 3; e++) { const a = adj.vid[t * 3 + e], b = adj.vid[t * 3 + (e + 1) % 3]; E.add(a < b ? a * adj.nv + b : b * adj.nv + a); } area += triNormal(v.clean, t)[3]; }
-  const chi = adj.nv - E.size + F, closed = v.open === 0 && v.nonman === 0, genus = closed ? Math.max(0, Math.round((2 * v.shells - chi) / 2)) : null;
-  return { vertices: adj.nv, edges: E.size, faces: F, shells: v.shells, cavities: v.cavities || 0, open: v.open, nonman: v.nonman, flip: v.flip, watertight: v.ok, genus, area, volume: v.volume };
+function topoStats(T,report) {
+  const v=report || validateMesh(T,true), F=v.triangles-v.degenerate, area=v.area;
+
+  const chi = v.vertices - v.edges + F, closed = v.ok, genus = closed ? Math.max(0, Math.round((2 * v.shells - chi) / 2)) : null;
+  return { vertices: v.vertices, edges: v.edges, faces: F, shells: v.shells, cavities: v.cavities || 0, open: v.open, nonman: v.nonman, flip: v.flip, watertight: v.ok, genus, area, volume: v.volume };
 }
 function triGrid(T) {
   const b = triBBox(T), nt = T.length / 9, n = Math.max(4, Math.min(96, Math.round(Math.cbrt(nt) * 1.5))), sx = (b[3] - b[0]) / n || 1, sy = (b[4] - b[1]) / n || 1, sz = (b[5] - b[2]) / n || 1, cells = new Map();
@@ -2908,10 +2999,10 @@ function wallThickness(T, samples, minWall) {
   return { n: res.length, min: res[0], p5: res[Math.floor(res.length * 0.05)], median: res[Math.floor(res.length / 2)], thinTris: [...thin], thinShare: res.filter(v => v < minWall - 0.01).length / Math.max(1, res.length) };
 }
 function modelCheck() {
-  if (!S.base) return null; const T = allTris(), key = T.length + ":" + T[0] + ":" + T[T.length - 1] + ":" + $("nozzle").value;
-  if (S.mcheck && S.mcheck.key === key) return S.mcheck;
-  const minWall = 2 * (+$("nozzle").value || 0.4), t0 = performance.now(), topo = topoStats(T), wall = wallThickness(T, Math.min(1500, 300 + Math.round(T.length / 900)), minWall);
-  S.mcheck = { key, topo, wall, minWall, ms: performance.now() - t0 }; return S.mcheck;
+  if (!S.base) return null; const T=allTris(), key=$("nozzle").value;
+  if (S.mcheck?.source===T && S.mcheck.key === key) return S.mcheck;
+  const minWall = 2 * (+$("nozzle").value || 0.4), t0 = performance.now(), topo = topoStats(T,S.meshCache?.src===T ? S.meshCache.v : null), wall = wallThickness(T, Math.min(1500, 300 + Math.round(T.length / 900)), minWall);
+  S.mcheck = { source:T, key, topo, wall, minWall, ms: performance.now() - t0 }; return S.mcheck;
 }
 function renderModelCheck() {
   const el = $("mcOut"); if (!el || !S.base) return; const c = modelCheck(); if (!c) return; const t = c.topo, w = c.wall, f = v => v == null ? "–" : v.toFixed(2);
@@ -3720,14 +3811,17 @@ function toKeep() { if (getMode() === "keep" || !S.pl) return; const pl = S.pl, 
 /* =========================================================
    pipeline
    ========================================================= */
+let geometryPending=false, buildFailed=false;
 let geoTimer = null, artTimer = null, genId = 0;
-function scheduleGeo(now) { clearTimeout(geoTimer); geoTimer = setTimeout(rebuild, now ? 0 : 260); }
+function scheduleGeo(now) { geometryPending=true; ++genId; clearTimeout(geoTimer); geoTimer = setTimeout(rebuild, now ? 0 : 260); }
 function scheduleArt() { clearTimeout(artTimer); artTimer = setTimeout(() => refreshArt(), 120); }
 async function rebuild() {
   if (!S.spec) return;
+  clearTimeout(geoTimer); geometryPending=true; buildFailed=false;
   const id = ++genId; busy(true); const t0 = performance.now();
   try {
-    await ensureFont($("ltFont").value);
+    if ($("ltText").value.trim()) await ensureFont($("ltFont").value);
+    if (id !== genId) return;
     S.nfcGrow = 1; S.nfcZ = 0; S.nfcAuto = null;
     let base = await genBase(); if (id !== genId) return;
     const nf = S.spec.nfc; base.pocket = null; base.pocketErr = null;
@@ -3749,8 +3843,8 @@ async function rebuild() {
     selectSurface(S.surfSel);
     writeDims(); refreshArt(true); showMsg(""); S.buildMs = performance.now() - t0; if (S.draft) S.draftMs = S.buildMs; updateInfo(); draftUi(); sqUi();
     clearTimeout(S.mcTimer); S.mcTimer = setTimeout(() => { if (id !== genId || !S.base) return; try { modelCheck(); renderModelCheck(); renderChecks(); if ($("vThin").checked) update3d(); } catch (e) { console.error(e); } }, 250);
-  } catch (e) { if (id !== genId) return; console.error(e); showMsg(e instanceof UserError ? e.message : "Something went wrong building the model: " + e.message); }
-  finally { if (id === genId) busy(false); }
+  } catch (e) { if (id !== genId) return; buildFailed=true; $("meshSummary").textContent="Rebuild failed. Check dimensions before export."; console.error(e); showMsg(e instanceof UserError ? e.message : "Something went wrong building the model: " + e.message); }
+  finally { if (id === genId) { geometryPending=false; busy(false); } }
 }
 function refreshArt() {
   if (!S.base || !S.surf) return;
@@ -3879,15 +3973,16 @@ function artWarnUpdate() {
 }
 function updateInfo() {
   try { xboxUpdate(); smoothUpdate(); artWarnUpdate(); } catch (e) { console.error(e); }
-  const sf = S.surf, wb = V.wb || (S.base ? worldBBox() : null);
-  if (!S.base) { $("specs").innerHTML = ""; return; }
+  const sf = S.surf, wb = S.base ? worldBBox() : null;
+  if (!S.base) { $("specs").innerHTML = ""; $("meshSummary").textContent=""; return; }
   const tri = allTris().length / 9;
   let html = `<div><b>Model X × Y × Z</b>${fmtU(S.dims.x)} × ${fmtU(S.dims.y)} × ${fmtU(S.dims.z)}</div>`;
-  if (S.buildMs != null) html += `<div><b>Built in</b>${S.buildMs < 1000 ? Math.round(S.buildMs) + " ms" : (S.buildMs / 1000).toFixed(1) + " s"} · ${S.draft ? "low-res draft" : "print-ready STL"}</div>`;
+  if (S.buildMs != null) html += `<div><b>Built in</b>${S.buildMs < 1000 ? Math.round(S.buildMs) + " ms" : (S.buildMs / 1000).toFixed(1) + " s"} · ${S.draft ? "low-res draft" : "full resolution"}</div>`;
   if (sf) html += `<div><b>Print surface · ${sf.label}</b>${fmtU(sf.W)} × ${fmtU(sf.H)}</div>`;
   if (S.pl) html += `<div><b>Artwork</b>${fmtU(S.pl.w)} × ${fmtU(S.pl.h)} · ${S.pl.mode === "keep" ? "fixed size" : S.pl.mode === "cover" ? "fills surface" : S.pl.mode === "snap" ? "snapped to outline" : "fits inside"}</div>`;
   html += `<div><b>Mesh</b>${tri.toLocaleString()} triangles</div>`;
   $("specs").innerHTML = html;
+  meshSummary();
   if (sf) {
     const orient = sf.isTop ? "Faces up, ready for the Omni" : `Faces ${sf.label.toLowerCase().replace(" face", "").replace(" side", "")}: flip the part so it faces up`;
     $("sfSpecs").innerHTML = `<div><b>Selected</b>${sf.label}</div><div><b>Width × height</b>${fmtU(sf.W)} × ${fmtU(sf.H)}</div><div><b>Area</b>${S.units === "in" ? (sf.area / 645.16).toFixed(2) + " in²" : Math.round(sf.area).toLocaleString() + " mm²"}</div><div><b>Orientation</b>${orient}</div>`;
@@ -3988,6 +4083,7 @@ function pinUi() {
 }
 function startModel(spec, dims, lock, driver, viaOutline) {
   $("boxPanel").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
+  $("meshSummary").textContent="Checking geometry…";
   S.approval = null; if (typeof RV !== "undefined") RV.sheet = null;
   if (S.box && S.box.on && spec.kind !== "stl") dims = { x: S.box.x, y: S.box.y, z: S.box.z };
   histButtons(); if (spec.kind !== "stl") S.draft = $("protoMode").checked; S.draftMs = null; S.base = null; S.surf = null; S.lastPreview = null; S.spec = spec; S.dims = { ...dims }; S.dims0 = { ...dims }; S.lock = lock; S.driver = driver || "x"; S.surfSel = "top"; S.keepW = 0;
@@ -4020,8 +4116,10 @@ function parseSTL(buf) {
 }
 function stlBinary(T) {
   if (!T.length || T.length % 9 || !T.every(Number.isFinite)) throw new UserError("Empty, incomplete or non-finite STL. Rebuild before exporting.");
+  // Validate the exact float32 coordinates the STL writer will store.
+  if (!(T instanceof Float32Array)) T=new Float32Array(T);
   const check = validateMesh(T,true);
-  if (!check.ok || check.degenerate || check.inverted) throw new UserError("STL blocked. Final mesh has "+check.open+" open edges, "+check.nonman+" non-manifold edges, "+check.flip+" winding errors, "+check.degenerate+" collapsed faces and "+check.inverted+" inverted shells. Repair or rebuild the part.");
+  if (!check.ok || check.degenerate || check.inverted) throw new UserError("STL blocked. Final mesh has "+check.open+" open edges, "+check.nonman+" non-manifold edges, "+check.pinched+" point-only joins, "+check.flatShells+" zero-volume shells, "+check.flip+" winding errors, "+check.degenerate+" collapsed faces and "+check.inverted+" inverted shells. Repair or rebuild the part.");
   const nt = T.length / 9, buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf), hdr = "Omni Part Maker STL - units: mm";
   for (let i = 0; i < hdr.length; i++) dv.setUint8(i, hdr.charCodeAt(i)); dv.setUint32(80, nt, true);
   let o = 84;
@@ -4220,24 +4318,99 @@ function fileNamesBase() {
   return { stand: sb ? `${e.name}_StandBase_${n1(sb.w)}x${n1(sb.d)}x${n1(sb.h)}mm_STL` : `${e.name}_StandBase_STL`, stl: `${e.name}_${n1(d.x)}x${n1(d.y)}x${n1(d.z)}mm_STL`, png: `${e.name}_${sz}_UV_${ppi}ppi${cal}`, svg: `${e.name}_${sz}_UV${cal}`, white: `${e.name}_${sz}_WhiteLayer_${ppi}ppi${cal}`, test: `${e.name}_${sz}_AlignmentTest${cal}`, tpl: `${e.name}_SurfaceTemplate_${sz}`, bundle: `${e.name}_ProductionBundle${cal}`, name: e.name };
 }
 
+// Screen non-adjacent triangles for crossings. Bound work on dense imported models.
+// A null result means the scan is incomplete; topological checks still apply.
+function crossingFaces(T) {
+  const n=T.length/9;
+  if (n>30000) return null;
+  const limits=triBBox(T);
+  const axis=[0,1,2].sort((a,b)=>(limits[b+3]-limits[b])-(limits[a+3]-limits[a]))[0];
+  const rows=new Array(n);
+  for(let t=0;t<n;t++){
+    const o=t*9, b=[0,0,0,0,0,0];
+    for(let k=0;k<3;k++){
+      b[k]=Math.min(T[o+k],T[o+3+k],T[o+6+k]);
+      b[k+3]=Math.max(T[o+k],T[o+3+k],T[o+6+k]);
+    }
+    rows[t]={o,b};
+  }
+  rows.sort((a,b)=>a.b[axis]-b.b[axis]);
+  function shares(a,b) {
+    for(let i=a;i<a+9;i+=3)for(let j=b;j<b+9;j+=3)
+      if(T[i]===T[j] && T[i+1]===T[j+1] && T[i+2]===T[j+2])return true;
+    return false;
+  }
+  const edge=(a,b)=>[T[b]-T[a],T[b+1]-T[a+1],T[b+2]-T[a+2]];
+  const cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const edges=o=>[edge(o,o+3),edge(o+3,o+6),edge(o+6,o)];
+  function overlaps(a,b) {
+    const A=edges(a),B=edges(b),N=cross3(A[0],A[1]),M=cross3(B[0],B[1]);
+    function separate(v) {
+      const dot=o=>v[0]*T[o]+v[1]*T[o+1]+v[2]*T[o+2];
+      const p=dot(a),q=dot(a+3),r=dot(a+6),s=dot(b),t=dot(b+3),u=dot(b+6);
+      return Math.max(p,q,r)<Math.min(s,t,u) || Math.max(s,t,u)<Math.min(p,q,r);
+    }
+    if (separate(N)||separate(M)) return false;
+    for(const e of A) {
+      if(separate(cross3(e,N))) return false;
+      for(const f of B) if(separate(cross3(e,f))) return false;
+    }
+    for(const f of B) if(separate(cross3(f,M)))return false;
+    return true;
+  }
+  let budget=3000000, pairs=100000;
+  for(let i=0;i<n;i++) {
+    const a=rows[i], x=a.b;
+    for(let j=i+1;j<n;j++) {
+      const b=rows[j], y=b.b;
+      if(y[axis]>x[axis+3])break;
+      if(--budget<0)return null;
+      if(x[0]>y[3]||x[3]<y[0]||x[1]>y[4]||x[4]<y[1]||x[2]>y[5]||x[5]<y[2]||shares(a.o,b.o))continue;
+      if(--pairs<0)return null;
+      if(overlaps(a.o,b.o))return true;
+    }
+  }
+  return false;
+}
+function checkGenerated(v) {
+  if (!S.spec || !(S.spec.precisionSolid || S.spec.recipe)) return;
+  v.crossing=crossingFaces(v.clean);
+  const solids=v.shells-v.cavities;
+  const count=S.spec.recipe?.expectPieces || (S.spec.precisionSolid?"one":null);
+  v.wrongCount=count==="one"?solids!==1:count==="multiple"?solids<2:false;
+}
+function meshSummary() {
+  const el=$("meshSummary");
+  if (!S.base || !S.surf || !S.spec || S.step==="model") { el.textContent=""; return; }
+  const v=meshReport(), fit=printerFit().ok;
+  const dim=["x","y","z"].every(k=>Math.abs(v.model[k]-S.dims[k])<=0.02);
+  const fail=!v.ok || v.crossing || v.wrongCount || !fit || !dim;
+  el.className="status "+(fail?"err":v.crossing===null?"warn":"ok");
+  el.textContent=(!v.ok?"Mesh issue · "+v.open+" open edges, "+v.nonman+" non-manifold edges, "+v.flip+" winding errors, "+v.pinched+" point-only joins":
+    v.crossing?"Crossing faces · revise geometry":v.wrongCount?"Piece count changed · check the model":!fit?"Outside selected printer volume":!dim?"Measured dimensions differ from the target":
+    "Closed mesh · "+(v.shells-v.cavities)+" solid"+(v.shells-v.cavities===1?"":"s")+" · size and printer fit checked")+
+    (v.crossing===null?" · crossing scan incomplete":"");
+}
 function meshReport() {
   const all = allTris(); if (S.meshCache && S.meshCache.src === all) return S.meshCache.v;
-  const v = validateMesh(all, !!S.spec.precisionSolid); v.selfX = S.spec.kind === "stl" ? null : loopsIntersect(polysLoops(S.base.polys)) + (S.featLoops ? loopsIntersect(S.featLoops) : 0);
+  const v = validateMesh(all, true); v.selfX = S.spec.kind === "stl" ? null : loopsIntersect(polysLoops(S.base.polys)) + (S.featLoops ? loopsIntersect(S.featLoops) : 0);
   const mb = triBBox(v.clean); v.model = { x: mb[3] - mb[0], y: mb[4] - mb[1], z: mb[5] - mb[2] };
-  S.meshCache = { src: all, v }; return v;
+  checkGenerated(v); S.meshCache = { src: all, v }; return v;
 }
 function exportChecks() {
   const v = meshReport(), d = S.dims, sf = S.surf, G = printGeom(+$("dpi").value, +$("bleed").value || 0, calib()), rows = [];
   const tol = 0.02, dimOk = Math.abs(v.model.x - d.x) <= tol && Math.abs(v.model.y - d.y) <= tol && Math.abs(v.model.z - d.z) <= tol;
   rows.push([dimOk ? "pass" : "fail", `Model ${v.model.x.toFixed(3)} × ${v.model.y.toFixed(3)} × ${v.model.z.toFixed(3)} mm vs requested ${d.x.toFixed(3)} × ${d.y.toFixed(3)} × ${d.z.toFixed(3)} mm (tolerance ±${tol} mm). STL units: millimetres.`]);
   if (S.rot.x || S.rot.y || S.rot.z) { const wb = worldBBox(); rows.push(["info", `Rotated on the plate: footprint ${(wb[3] - wb[0]).toFixed(2)} × ${(wb[4] - wb[1]).toFixed(2)} × ${(wb[5] - wb[2]).toFixed(2)} mm.`]); }
-  const meshOk = v.ok && (!S.spec.precisionSolid || (v.shells === 1 && !v.inverted && !v.degenerate)), pf = printerFit();
+  const meshOk = v.ok && !v.crossing && !v.wrongCount && (!S.spec.precisionSolid || (v.shells === 1 && !v.inverted && !v.degenerate)), pf = printerFit();
   rows.push([pf.ok ? "pass" : "fail", `Printer: ${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm part vs the ${pf.P[3]} build volume ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm.` + (pf.ok ? "" : pf.rotOk ? " Rotate it 90° on the plate (Rotate Z) and it fits." : " Too big for this printer: make it smaller or pick a bigger printer profile.")]);
-  rows.push([meshOk ? "pass" : "fail", `Mesh: ${v.triangles.toLocaleString()} triangles · ${v.open} open edges · ${v.nonman} non-manifold edges · ${v.flip} inconsistently oriented edges · ${v.shells} shell${v.shells === 1 ? "" : "s"}.` + (v.degenerate ? ` Removed ${v.degenerate} zero-area triangle${v.degenerate === 1 ? "" : "s"} (safe repair).` : "") + (v.inverted ? ` Flipped ${v.inverted} inside-out shell${v.inverted === 1 ? "" : "s"} (safe repair).` : "") + (v.cavities ? ` ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"} inside (kept as an empty space).` : "")]);
+  rows.push([meshOk ? "pass" : "fail", `Mesh: ${v.triangles.toLocaleString()} triangles · ${v.open} open edges · ${v.nonman} non-manifold edges · ${v.flip} inconsistently oriented edges · ${v.pinched} point-only joins · ${v.flatShells} zero-volume shells · ${v.shells} shell${v.shells === 1 ? "" : "s"}.` + (v.degenerate ? ` Removed ${v.degenerate} zero-area triangle${v.degenerate === 1 ? "" : "s"} (safe repair).` : "") + (v.inverted ? ` Flipped ${v.inverted} inside-out shell${v.inverted === 1 ? "" : "s"} (safe repair).` : "") + (v.cavities ? ` ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"} inside (kept as an empty space).` : "")]);
   if (S.base.pocket) rows.push(["info", `Hidden NFC pocket: pause at ${S.base.pocket.pauseZ.toFixed(2)} mm (layer ${S.base.pocket.pauseLayer} at ${S.base.pocket.layer} mm layers) to insert the chip.`]);
   const detailShells = S.feat && S.feat.length ? " Raised details are separate closed shells that overlap the base by 0.05–0.2 mm on purpose; Bambu Studio merges overlapping shells when slicing (pending physical verification)." : "";
   if (v.shells > 1) rows.push(["info", `${v.shells} closed shells in one STL.` + detailShells + (S.artImg && S.artImg.pieces > 1 ? ` The outline itself has ${S.artImg.pieces} separate pieces.` : "")]);
-  rows.push(v.selfX === null ? ["info", "Self-intersection check runs on generated outlines; imported STLs are checked for open and non-manifold edges only."] : [v.selfX === 0 ? "pass" : "fail", `Outline self-intersections: ${v.selfX}.`]);
+  if (v.wrongCount) rows.push(["fail","Number of solids does not match the requested layout."]);
+  if (v.crossing!==undefined) rows.push(v.crossing===null?["info","Dense geometry. The non-adjacent triangle scan reached its limit. Inspect the model in your slicer."]:[v.crossing?"fail":"pass",v.crossing?"Non-adjacent triangles intersect.":"No crossings detected between non-adjacent triangles."]);
+  else rows.push(v.selfX === null ? ["info", "Self-intersection check runs on generated outlines; imported STLs are checked for open and non-manifold edges only."] : [v.selfX === 0 ? "pass" : "fail", `Outline self-intersections: ${v.selfX}.`]);
   rows.push(["info", `Artwork area = printable surface (${sf.label}): ${sf.W.toFixed(3)} × ${sf.H.toFixed(3)} mm.` + (S.pl ? ` Artwork placed at ${S.pl.w.toFixed(2)} × ${S.pl.h.toFixed(2)} mm${Math.abs(S.pl.ky - 1) > 0.004 ? ", stretched because you allowed it" : ", proportions kept"}.` : "")]);
   const pxOk = G.w === Math.round(G.wmm / 25.4 * G.ppi) && G.h === Math.round(G.hmm / 25.4 * G.ppi);
   rows.push([pxOk ? "pass" : "fail", `Print PNG ${G.w.toLocaleString()} × ${G.h.toLocaleString()} px = round(${G.wmm.toFixed(3)} mm / 25.4 × ${G.ppi}) × round(${G.hmm.toFixed(3)} mm / 25.4 × ${G.ppi}). Image = print surface ${G.artW.toFixed(2)} × ${G.artH.toFixed(2)} mm exactly (never bigger than the part).`]);
@@ -4258,10 +4431,15 @@ function renderAccuracy() {
 const MODEL_KINDS = ["stl", "stand", "all", "3mf", "obj", "glb", "fbx", "usdz", "step"];
 function exportGate(kind, st) {
   if (!MODEL_KINDS.includes(kind)) return { tag: "" };
+  if (geometryPending || buildFailed) { st.className="status err"; st.textContent=geometryPending?"Wait for the current model to finish building.":"Rebuild successfully before exporting."; return null; }
   const chk = exportChecks(), a = approvalStatus(), why = [];
+  if (!chk.v.ok || chk.v.crossing || chk.v.wrongCount || chk.v.selfX>0) {
+    st.className="status err"; st.textContent="Model checks found invalid geometry or an unexpected piece count. Repair the model before exporting."; return null;
+  }
   if (S.spec.precisionSolid && (chk.v.shells !== 1 || chk.v.degenerate || chk.v.inverted || !chk.v.ok)) { st.className="status err"; st.textContent="Precision STL needs one closed, correctly oriented solid. Undo the last change or rebuild."; return null; }
   if (S.spec.recipe && S.spec.recipe.requirements?.length) {
     const failed=complianceScore().items.filter(i=>i.source==="requirement" && !i.pass);
+    if (failed.length && S.spec.recipe.expectPieces) { st.className="status err"; st.textContent="Check the recipe before exporting. "+failed.slice(0,3).map(i=>i.label+" · "+i.measured).join(" / "); return null; }
     if (failed.length) why.push("recipe checks failed: "+failed.map(i=>i.label+" ("+i.measured+")").join(", "));
   }
   if (!chk.ok) why.push("export checks failed (" + chk.rows.filter(r => r[0] === "fail").map(r => r[1].replace(/<[^>]+>/g, "").split(/[.:]/)[0]).join("; ") + ")");
@@ -4275,6 +4453,7 @@ async function exportFile(which, statusEl) {
   const st = statusEl || $("xStatus"); if (!S.base || !S.surf) return; if (draftGuard(st)) return;
   if (S.exporting) { st.textContent = "An export is already running."; return; }
   const gate = exportGate(which, st); if (!gate) return;
+  const approvedId=genId, approvedSpec=S.spec, approvedMesh=allTris();
   const F = fileNames(stampNow()); if (gate.tag) for (const k in F) if (k !== "name") F[k] += gate.tag;
   const dpi = +$("dpi").value, bleed = +$("bleed").value || 0, cal = calib(), ctl = new AbortController();
   S.exporting = ctl; $("xCancel").classList.remove("hidden"); st.className = "status"; st.textContent = "Building files…";
@@ -4282,9 +4461,17 @@ async function exportFile(which, statusEl) {
   try {
     await checkpoint("before export");
     await new Promise(r => setTimeout(r, 30));
+    if (MODEL_KINDS.includes(which) && (genId!==approvedId || S.spec!==approvedSpec || !S.base || allTris()!==approvedMesh))
+      throw new UserError("The model changed during export. Review the updated part and export again.");
     const chk = exportChecks(), v = chk.v;
     let res, G = printGeom(dpi, bleed, cal), png = null;
-    const stl = () => stlBinary(worldTrisFrom(v.clean)), direct = !dlApi || !!S.sink;
+    const stl = () => {
+      if (genId!==approvedId || S.spec!==approvedSpec || !S.base || allTris()!==approvedMesh || approvalStatus().state==="stale" && !gate.tag)
+        throw new UserError("The model changed during export. Review the updated part and export again.");
+      const world=worldTrisFrom(v.clean);
+      if ((S.spec.precisionSolid || S.spec.recipe) && crossingFaces(world)) throw new UserError("STL blocked. Final placement produced crossing triangles.");
+      return stlBinary(world);
+    }, direct = !dlApi || !!S.sink;
     const standStl = () => { const P = PRINTERS[$("printer").value], t = S.stand.tris, o = new Float32Array(t.length), dx = P[0] / 2 - S.stand.w / 2, dy = P[1] / 2 - S.stand.d / 2; for (let i = 0; i < t.length; i += 3) { o[i] = t[i] + dx; o[i + 1] = t[i + 1] + dy; o[i + 2] = t[i + 2]; } return stlBinary(o); };
     const hasStand = S.stand && S.stand.tris;
     if (["png", "svg", "all"].includes(which)) { const r = await pngTiled(G, "print", prog("Print image"), ctl.signal); png = r.u8; S.lastPng = readPngHeader(png); }
@@ -5080,6 +5267,7 @@ const done = new Set();
 function markDone(s) { done.add(s); }
 function go(step) {
   if (step !== "model" && step !== "saved" && !S.spec) step = "model";
+  $("fastReview").classList.toggle("hidden", step!=="measure" || !S.spec?.request || !!S.spec?.boxSession || $("stlSource").value!=="auto" || !$("descText").value.trim());
   S.step = step; if (step === "preview") setTimeout(() => { try { if (S.base) renderScore(); } catch (e) { console.error(e); } }, 60); const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
   $("scr-model").classList.toggle("hidden", step !== "model");
   $("scr-saved").classList.toggle("hidden", step !== "saved");
@@ -5094,7 +5282,7 @@ function go(step) {
   $("prevBtn").textContent = i > 0 ? "Back: " + cap(ORDER[i - 1]) : "Back";
   $("nextBtn").textContent = i < ORDER.length - 1 ? "Next: " + cap(ORDER[i + 1]) : "Start a new part";
   if (step === "outline") setView("outline"); else if (step === "design") setView("2d"); else if (step !== "model" && step !== "saved") setView("3d");
-  if (S.base && step !== "outline") { update3d(); draw2d(); }
+  if (S.base && !["outline","model","saved"].includes(step)) { update3d(); draw2d(); }
   if (step === "export") renderAccuracy();
   window.scrollTo({ top: 0 });
 }
@@ -5137,6 +5325,7 @@ $("uMm").onclick = () => setUnits("mm"); $("uIn").onclick = () => setUnits("in")
 function renderRefs() {
   const row = $("refRow"); row.innerHTML = "";
   S.refs.forEach((r, i) => { const d = document.createElement("div"); d.className = "ref"; d.innerHTML = `<img alt="Reference ${i + 1}" src="${r.url}"><button aria-label="Remove reference ${i + 1}">×</button>`; d.querySelector("button").onclick = e => { e.stopPropagation(); URL.revokeObjectURL(r.url); S.refs.splice(i, 1); renderRefs(); }; row.appendChild(d); });
+  if (S.refs.length) $("imageTools").open=true;
   $("asisBtn").disabled = !S.refs.length;
   if ($("descText").value.trim()) $("descText").dispatchEvent(new Event("input"));
 }
@@ -6068,14 +6257,20 @@ function rxFeature(W, f, vars) {
   if (f.repeat) { const n = Math.round(rxEval(f.repeat.count, vars)), st = (f.repeat.step || [0, 0, 0]).map(v => rxEval(v, vars)); if (n < 1 || n > 500) throw new Error(`"${f.label || f.id}" repeat count must be 1 to 500.`); const all = []; for (let k = 0; k < n; k++) all.push(keep(m.translate(st.map(x => x * k)))); m = keep(W.Manifold.union(all)); }
   if (f.mirror) { const ax = { x: 0, y: 1, z: 2 }[f.mirror.axis || "x"], about = rxEval(f.mirror.about != null ? f.mirror.about : 0, vars), n = [0, 0, 0]; n[ax] = 1; const mm = keep(keep(m.mirror(n)).translate(n.map(x => x * 2 * about))); m = f.mirror.keep === false ? mm : keep(W.Manifold.union([m, mm])); }
   for (const x of tmp) if (x !== m) try { x.delete(); } catch (e) {}
-  if (RX.cache.size > 400) RX.cache.clear(); RX.cache.set(key, m);
+  RX.cache.set(key, m);
   return { m, cached: false, key };
 }
 // Builds a recipe. Returns { tris (Float32Array, plate mm), vars, features: [{ id, label, volume, cached }], ms }
 async function buildRecipe(R) {
   const W = await manifoldLib(), t0 = performance.now(), vars = rxVars(R), feats = [];
+  // Evict only between builds. Intermediate solids may depend on cached data.
+  if (RX.cache.size>96) {
+    for (const solid of RX.cache.values()) try { solid.delete(); } catch {}
+    RX.cache.clear();
+  }
   let acc = null; const own = new Set(); // intermediate results this build created (cached feature solids are kept)
   const swap = n => { if (acc && own.has(acc)) { try { acc.delete(); } catch (e) {} own.delete(acc); } acc = n; own.add(n); };
+  try {
   for (const f of R.features) {
     if (f.enabled === false) continue;
     let r; try { r = rxFeature(W, f, vars); } catch (e) { throw new UserError(`Feature "${f.label || f.id}": ${e.message}`); }
@@ -6106,8 +6301,9 @@ async function buildRecipe(R) {
   for (const tv of keepT) for (let e = 0; e < 3; e++) { const p = tv[e], q = tv[(e + 1) % 3], k = p < q ? p * nv + q : q * nv + p; em.set(k, (em.get(k) || 0) + 1); }
   for (const [k, n] of em) if (n !== 2) { bad++; if (!badAt) { const v = Math.floor(k / nv); badAt = [V[v * np], V[v * np + 1], V[v * np + 2]].map(x => +x.toFixed(2)); } }
   const parts = acc.decompose(), out = { tris, vars, features: feats, volume: acc.volume(), genus: acc.genus(), ms: performance.now() - t0, bodies: parts.length, repaired: zero, badEdges: bad, badAt };
-  for (const x of parts) try { x.delete(); } catch (e) {} if (own.has(acc)) try { acc.delete(); } catch (e) {}
+  for (const x of parts) try { x.delete(); } catch (e) {}
   return out;
+  } finally { for (const owned of own) try { owned.delete(); } catch {} }
 }
 function rxValidate(R) { // structural checks before building, with plain messages
   const errs = [];
@@ -6667,12 +6863,13 @@ function sourceChanged() {
   $("localPanel").classList.toggle("hidden",!local);
   $("providerPanel").classList.toggle("hidden",local || auto);
   $("descParse").classList.toggle("hidden",!local);
-  $("sourceWhy").textContent=auto ? "Omni builds standard solids locally and selects GPT or Claude for custom geometry." : local ? "Choose Omni for standard shapes or parts with known dimensions. No AI account needed." :
+  $("sourceWhy").classList.toggle("hidden",auto);
+  $("sourceWhy").textContent=auto ? "" : local ? "Choose Omni for standard shapes or parts with known dimensions. No AI account needed." :
     key==="ChatGPT" ? "Choose ChatGPT to explore a design and refine dimensions in conversation. Ask for alternatives before committing to a fit." :
     "Choose Claude to walk through a detailed brief, such as a box, lid and insert. Ask for a checklist of constraints before modeling.";
   $("openProvider").href=key==="ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/new";
   $("openProvider").textContent="2 · Open "+key+" ↗";
-  $("descText").placeholder=auto ? "e.g. Tray with 2 mm walls and a 3 mm floor" : local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
+  $("descText").placeholder=auto ? "e.g. A 10 × 5 × 4 inch perfume box with a fitted lid" : local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
   clearBrief(); if (auto) refreshAuto();
   if (local && $("descText").value) $("descText").dispatchEvent(new Event("input"));
 }
@@ -6728,6 +6925,7 @@ async function buildCheckedRecipe({d,R},req,multi,st,valid,dims) {
     const out=await buildRecipe(R), v=validateMesh(out.tris,true), bb=triBBox(out.tris);
     if (out.badEdges || !v.ok || v.inverted || v.degenerate) throw new Error("Ask for corrected geometry. "+(rxDefectText(out)||"The mesh contains invalid faces or winding."));
 
+    if (!out.tris.every(Number.isFinite)) throw new Error("The recipe produced invalid coordinates. No part was loaded.");
     if (multi && v.shells-v.cavities<2) throw new Error("The AI returned only one solid. Specify how the pieces should separate.");
     if (!multi && v.shells-v.cavities!==1) throw new Error("The recipe has separate pieces. Ask for a fused solid, or confirm that you requested multiple pieces.");
     const sizes=[0,1,2].map(i=>bb[i+3]-bb[i]);
@@ -6740,13 +6938,16 @@ async function buildCheckedRecipe({d,R},req,multi,st,valid,dims) {
       if (!Number.isFinite(m) || !Number.isFinite(q.value) || Math.abs(m-q.value)>0.05)
         throw new Error("Size mismatch on "+q.axis+". Measured "+m+" mm, expected "+q.value+" mm. Ask for a corrected recipe.");
     }
+    if (R.requirements.some(q=>!["size","probe","volume","overhang"].includes(q.check))) throw new Error("The recipe has a check Omni cannot measure. Correct it before building.");
     if (!valid() || R.printer!==$("printer").value) throw new Error("Settings changed. Check the reply again.");
     verifyCuts(R,out.tris);
+    inspectInstructions(req,v,multi);
     // Genus counts through passages on a single connected closed surface.
     if (!multi && v.shells===1 && Number.isInteger(out.genus) && out.genus>0 &&
         /\b(?:no|without)\s+(?:a\s+|any\s+)?(?:through[ -])?holes?\b/i.test(req) &&
         !/\b(?:handles?|loops?|slots?|windows?|cutouts?)\b/i.test(req))
       throw new Error("You requested no hole, but the model contains a through passage. No part was loaded.");
+    R.expectPieces=multi?"multiple":"one";
     if (await startRecipe(R,st,out)) {
       S.spec.aiNotes={assumptions:aiList(d.assumptions),conflicts:[],mode:designMode()};
       showRecipeExtras(d);
@@ -6822,6 +7023,20 @@ function localFeatures(raw, fields, printer) {
       checks.push({from:[left+w/2,y/2,(z+floor)/2],dir:"-x",value:left});
     }
     notes.push(n+" equal pocket"+(n===1?"":"s side by side")+" · walls "+wall+" mm · floor "+floor+" mm");
+  } else if (/\b(?:four|4)\s+(?:\d*\.?\d+\s*(?:mm|cm|in)\s+)?(?:(?:mounting|through|corner|screw)\s+)*holes\b/.test(t) && !round) {
+    if (noHole) throw new Error("The prompt requests both holes and no holes.");
+    take(/\b(?:four|4)(?=\s+(?:\d*\.?\d+\s*(?:mm|cm|in)\s+)?(?:(?:mounting|through|corner|screw)\s+)*holes\b)/);
+    t=t.replace(/\b(mounting|through|corner|screw)\s+(?=(?:\w+\s+)*holes\b)/g,"").replace(/\bfrom (?:each |all |the )?edges?\b/,"inset");
+    const inset=val("inset"), dia=val("holes|holes diameter|diameter holes");
+    if (t.trim()) return;
+    if (!dia || !inset) throw new Error("Specify hole diameter and center distance from each edge, e.g. four 4 mm holes, 8 mm inset.");
+    if (inset<=dia/2 || 2*inset+dia>=Math.min(x,y) || (radius && inset<radius))
+      throw new Error("The holes overlap or reach the edge. Change the inset or diameter.");
+    for(const cx of [inset,x-inset]) for(const cy of [inset,y-inset]) {
+      feature("mount_"+features.length,"cut",{type:"cylinder",r:dia/2,h:z+2,at:[cx,cy,-1]});
+      for(const dir of ["+x","-x","+y","-y"]) checks.push({from:[cx,cy,z/2],dir,value:(dir[1]==="x"?cx:cy)+(dir[0]==="+"?1:-1)*dia/2});
+    }
+    notes.push("4 through holes Ø"+dia+" mm · centers "+inset+" mm from each edge");
   } else if (/\bslot\b/.test(t)) {
     if (round) return;
     const a=take(/(?:^|\s)(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)\b/);
@@ -6891,10 +7106,11 @@ function rememberRecipe(route,key,parsed) {
 }
 function verifyCuts(R,T) {
   for (const q of R.requirements.filter(q=>q.check==="probe")) {
-    const dir=CS_DIRS[q.dir];
-    if (!Array.isArray(dir) || !Array.isArray(q.from) || q.from.length!==3 || !q.from.every(Number.isFinite) || !Number.isFinite(q.value)) continue;
+    const dir=Array.isArray(q.dir)?q.dir.map(x=>x/Math.hypot(...q.dir)):CS_DIRS[q.dir];
+    if (!Array.isArray(dir) || dir.length!==3 || !dir.every(Number.isFinite) || !Array.isArray(q.from) || q.from.length!==3 || !q.from.every(Number.isFinite) || !Number.isFinite(q.value))
+      throw new Error("A cut check is missing a numeric origin, direction or target. Fix the recipe before building.");
     const h=csRay(T,q.from,dir), axis=dir.findIndex(Boolean);
-    const got=q.measure==="distance"?h:q.from[axis]+h*dir[axis];
+    const got=q.measure==="distance" || Math.abs(dir[axis])!==1?h:q.from[axis]+h*dir[axis];
     const tol=Math.min(0.05,Math.abs(Number(q.tol??0.05)));
     const ok=Number.isFinite(got) && (q.op===">="?got>=q.value-1e-6:q.op==="<="?got<=q.value+1e-6:Math.abs(got-q.value)<=tol);
     if (!ok) throw new Error((q.label || "Cut")+" failed the geometry check. Expected "+q.value+" mm, measured "+(Number.isFinite(got)?got.toFixed(3)+" mm":"no surface")+".");
@@ -6973,10 +7189,62 @@ $("boxZip").onclick=async()=>{
   } catch (e) { st.textContent=e.message; }
 };
 
+function normalizeBrief(raw, fields) {
+  // Convert only numeric measurements. Leave quoted names and artwork untouched.
+  let text=raw.trim().replace(/\s+/g," ").replace(/(\d)\s*[″”"](?=\s|[,.;]|$)/g,"$1 in")
+    .replace(/(\d)\s*([¼½¾⅛⅜⅝⅞])/g,(_,n,c)=>String(+n+({"¼":.25,"½":.5,"¾":.75,"⅛":.125,"⅜":.375,"⅝":.625,"⅞":.875})[c]))
+    .replace(/(?:\b(\d+)[ -])?\b(\d+)\/(\d+)(?=\s*(?:mm|cm|in(?:ch(?:es)?)?\b|x|×|by\b))/gi,(_,whole,n,d)=>{
+      if (!+d) throw new Error("A fraction cannot have a zero denominator.");
+      return String(+((+whole||0)+n/d).toFixed(7));
+    })
+    .replace(/(\d)\s*(?:millimet(?:er|re)s?|centimet(?:er|re)s?|inches|inch)\b/gi,(m,n)=>n+" "+(/inch/i.test(m)?"in":/cent/i.test(m)?"cm":"mm"))
+    .replace(/(\d)\s+by\s+(?=[.\d])/gi,"$1 x ").replace(/\s*×\s*/g," x ");
+  const unit=(n,u)=>+(+n*({mm:1,cm:10,in:25.4}[u?.toLowerCase()]||1)).toFixed(6);
+  const axes={width:0,wide:0,length:0,long:0,depth:1,deep:1,height:2,tall:2,high:2,thick:2,thickness:2};
+  // Complete, labelled outer dimensions can be written in any order.
+  const values=[], labels=[];
+  const labelled=/\b(width|length|depth|height|thickness)\s*[:=]?\s*(\d*\.?\d+)\s*(mm|cm|in)\b|(\d*\.?\d+)\s*(mm|cm|in)\s*(wide|long|deep|high|tall|thick)\b/gi;
+  for(const m of text.matchAll(labelled)){
+    if (/\b(?:slot|lip|wall|floor|lid(?=\s+(?:thickness|height))|pocket|recess|opening|hole|cutout|inner|inside|bottom|divider|base thickness)\s*(?:is\s*)?$/i.test(text.slice(0,m.index))) continue;
+    const axis=axes[(m[1]||m[6]).toLowerCase()];
+    values[axis]=unit(m[2]||m[4],m[3]||m[5]); labels.push(m);
+  }
+  if (labels.length===3 && [0,1,2].every(i=>values[i]!=null) && !/\b(?:inside|internal|inner|slot|pocket|cutout|recess)\b/i.test(text)) {
+    if (fields && values.some((v,i)=>Math.abs(v-fields[i])>0.001)) throw new Error("Written sizes and size fields disagree. Check width, depth and height.");
+    for(const m of labels.reverse()) text=text.slice(0,m.index)+" "+text.slice(m.index+m[0].length);
+    text=values.join(" x ")+" mm "+text.replace(/\s+/g," ").trim();
+  }
+  let target=fields;
+  const groups=[...text.matchAll(/(?:^|[\s:,(])(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)?\s*x\s*(\d*\.?\d+)\s*(mm|cm|in)?(?=$|[\s.,;)])/gi)];
+  if (groups.length===1) {
+    const m=groups[0], before=text.slice(0,m.index);
+    const outer=/\b(?:overall|outside|outer|external)\s*(?:size|dimensions)?\s*$/i.test(before);
+    if (outer || (!/\b(?:slot|opening|inside|inner|cutout|internal|insert|pocket|recess|bottle|cavity|fits?|holds?)\b/i.test(before) && !/^\s*(?:slot|pocket|cutout|insert|recess|bottle)\b/i.test(text.slice(m.index+m[0].length)))) {
+      if ((m[2]||m[4]) && !m[6]) throw new Error("Give the final dimension a unit.");
+      const ds=[unit(m[1],m[2]||m[6]),unit(m[3],m[4]||m[6]),unit(m[5],m[6])];
+      if (fields && ds.some((v,i)=>Math.abs(v-fields[i])>0.001)) throw new Error("The written size and the dimension fields differ. Check the units.");
+      target=ds;
+    }
+  }
+  return {text,target};
+}
+function inspectInstructions(req,v,multi) {
+  if (multi || v.shells!==1) return;
+  const passages=Math.round((2-v.vertices+v.edges-(v.triangles-v.degenerate))/2);
+  const count=req.match(/\b(one|two|three|four|five|six|seven|eight|\d+)\s+(?:(?:\d*\.?\d+\s*(?:mm|cm|in)\s+)?(?:diameter\s+)?(?:mounting\s+)?through[ -])holes?\b/i);
+  if (count && !/\b(?:handle|loop|slot|window|cutout)s?\b/i.test(req)) {
+    const n=Number(count[1])||["","one","two","three","four","five","six","seven","eight"].indexOf(count[1].toLowerCase());
+    if (passages!==n) throw new Error("Requested "+n+" through holes, measured "+passages+". Revise the hole pattern before printing.");
+  }
+}
+
 function routePart(text, dims, multi, printer) {
   if (!text || text.length>3600) throw new Error("Describe your part in 1 to 3,600 characters.");
   if (dims && dims.some((v,i)=>!Number.isFinite(v) || v<0.2 || v>printer[i]+1e-6))
     throw new Error("Enter all three dimensions, at least 0.2 mm each and within "+printer.slice(0,3).join(" × ")+" mm.");
+  const normalized=normalizeBrief(text,dims);
+  text=normalized.text;
+  if (normalized.target?.some((v,i)=>v<0.2 || v>printer[i]+0.00001)) throw new Error("The stated size is outside the selected printer volume. Check the printer and units.");
   const pair=fittedBox(text, dims, printer);
   if (pair) return pair;
   if (!multi) {
@@ -7008,7 +7276,7 @@ function routePart(text, dims, multi, printer) {
   }
   const technical=multi || /\b(?:hinge|fit|fits|lid|slot|tabs?|jig|clearance|tolerance|recess|thread|snap|insert|assembly|compartments?|groove|socket|mating|interlock)\b/i.test(text) || text.length>320;
   const req=(dims ? "Overall print layout "+dims.join(" x ")+" mm. " : "")+text;
-  return {req,dims,multi,model:technical?"anthropic/claude-haiku-4-5":"openai/gpt-5-mini",
+  return {req,dims:normalized.target,multi,model:technical?"anthropic/claude-haiku-4-5":"openai/gpt-5-mini",
     why:technical?"Claude Haiku · optional AI for technical details. Review sizes before sending.":"GPT-5 mini · optional AI for custom geometry. Review sizes before sending."};
 }
 function currentPart() {
@@ -7042,10 +7310,12 @@ function refreshAuto() {
   if (!$("descText").value.trim()) return;
   try {
     const route=currentPart(); st.textContent=route.why;
+    if (route.model && route.dims) st.textContent="Target "+route.dims.join(" × ")+" mm · "+route.why;
     if (route.pair || route.local || route.native) return;
     if (cachedRecipe(route,$("printer").value)) { st.textContent="0 credits · Reuse checked geometry for this exact request."; return; }
     $("cloudInfo").classList.remove("hidden");
     if (!$("cloudOK").checked) { btn.disabled=true; return; }
+    if (typeof navigator!=="undefined" && navigator.onLine===false) { st.textContent="AI needs a connection. Local examples still work."; btn.disabled=true; return; }
     prepareAI();
     btn.disabled=!!sdkLoading;
     btn.textContent=sdkLoading?"Loading AI…":window.puter?.auth?.isSignedIn()?"Build with AI · uses credits":"Sign in & build · uses credits";
@@ -7089,6 +7359,7 @@ $("autoBuild").onclick=async()=>{
   let job;
   try {
     const route=currentPart();
+    if (S.refs.length) $("imageTools").open=true;
     if (S.refs.length) throw new Error("Auto uses your text and dimensions only. Remove attached images or use the photo builder.");
     if (route.pair) {
       boxSet={route,pieces:boxPieces(route.pair),id:Date.now()};
@@ -7138,7 +7409,26 @@ sourceChanged();
 
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
-setAI(S.aiOn); calLoad(); calRender();
+$("editBrief").onclick=()=>{go("model"); $("descText").focus();};
+$("reviewStl").onclick=async()=>{
+  if (geometryPending || buildFailed || !S.base || !S.surf) { showMsg("Wait for a successful build before reviewing."); return; }
+  go("preview");
+  await makeReviewSheet();
+  if (S.step==="preview") $("reviewCard").scrollIntoView({block:"nearest"});
+};
+window.addEventListener("online",refreshAuto);
+window.addEventListener("offline",refreshAuto);
+const hostAI=!!window.claude?.use;
+$("aiBtn").classList.toggle("hidden",!hostAI);
+setAI(hostAI && S.aiOn); calLoad(); calRender();
+$("quickPrompts").addEventListener("click",e=>{
+  const value=e.target.dataset.example;
+  if (!value) return;
+  for(const id of ["autoX","autoY","autoZ"]) $(id).value="";
+  $("autoMulti").checked=false;
+  $("autoUnits").value="mm";
+  $("descText").value=value; $("descText").dispatchEvent(new Event("input")); $("descText").focus();
+});
 
 if (!init3d()) showMsg("The 3D viewer couldn't load. Downloads still work.");
 go("model"); netUpdate(); offerRestore();
