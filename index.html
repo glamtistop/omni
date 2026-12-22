@@ -5267,6 +5267,7 @@ const done = new Set();
 function markDone(s) { done.add(s); }
 function go(step) {
   if (step !== "model" && step !== "saved" && !S.spec) step = "model";
+  if (step==="model" && typeof refreshAuto==="function" && $("stlSource").value==="auto") refreshAuto();
   $("fastReview").classList.toggle("hidden", step!=="measure" || !S.spec?.request || !!S.spec?.boxSession || $("stlSource").value!=="auto" || !$("descText").value.trim());
   S.step = step; if (step === "preview") setTimeout(() => { try { if (S.base) renderScore(); } catch (e) { console.error(e); } }, 60); const chg = document.querySelector(".change"); if (chg) chg.classList.toggle("hidden", step === "outline");
   $("scr-model").classList.toggle("hidden", step !== "model");
@@ -7370,8 +7371,10 @@ $("autoBuild").onclick=async()=>{
     const saved=route.native ? {d:{},R:route.native} : cachedRecipe(route,key);
     if (!saved && !$("cloudOK").checked) throw new Error("Allow one AI request or choose a local example.");
     if (!saved && !window.puter?.ai?.chat) { refreshAuto(); return; }
+    // Compare immutable input values. Building enriches a local recipe with printer and brief.
+    const requested=JSON.stringify(route);
     job=activeAuto={timer:setTimeout(cancelAuto,180000)};
-    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===JSON.stringify(route);
+    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===requested;
     $("autoBuild").disabled=true; $("autoCancel").classList.remove("hidden");
     let parsed=saved;
     if (!saved) {
@@ -7391,6 +7394,7 @@ $("autoBuild").onclick=async()=>{
     st.textContent="Checking dimensions, mesh and printer fit…";
     const built=await buildCheckedRecipe(parsed,route.req,route.multi,st,valid,route.dims);
     if (built && !saved) rememberRecipe(route,key,parsed);
+    if (built) st.textContent="";
   } catch(e) {
     if (job && activeAuto!==job) return;
     st.className="status err";

@@ -145,5 +145,13 @@ $("descText").value="a different shape";$("cloudOK").checked=true;
 const pending=$("autoBuild").onclick();$("autoCancel").onclick();await pending;assert.equal(built,2);
 $("cloudOK").checked=true; const late=$("autoBuild").onclick();$("autoZ").value="6";await late;assert.equal(built,2);
 $("cloudOK").checked=false;await $("autoBuild").onclick();assert.equal(calls,4);
+// Run the real button handler. The recipe receives metadata while an async build is in flight.
+ctx.buildRecipe=async()=>({tris:flat.tris});
+$("descText").value="Tray with 1 sections, 2 mm walls, 3 mm floor";
+for(const [id,v] of Object.entries({autoX:120,autoY:80,autoZ:20}))$(id).value=String(v);
+await $("autoBuild").onclick();
+assert.equal(built,3,$("autoStatus").textContent);
+assert.equal(calls,4);
+console.log("Local recipe button with metadata enrichment passed");
 console.log("Auto routing, simulated sign-in, build, stale results, cancellation and cloud opt-in passed");
 })().catch(e=>{console.error(e);process.exitCode=1});
