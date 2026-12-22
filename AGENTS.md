@@ -11,6 +11,10 @@ Read this before changing the app.
 
 ## Change log
 
+### 2026-12-22 · Photo placement and outline timing
+- Flush pending outline settings before building. Auto supports local artwork on fitted lids, open-box undersides and free solids. Fit keeps a centered image inside the face and Fill crops it.
+- Saved projects record the units of offsets and insets. Keep the fast-build regression and the photo routing tests in tests/precision.cjs.
+
 ### 2026-12-21: photo to xTool (pull request #20, merged and live)
 - Auto accepts an uploaded photo and traces it on the device (`buildFromPhoto`, `buildFromText`). It used to reject uploads.
 - Traced cutouts keep the image's proportions. One typed size sets the other; two sizes mean "fit inside".

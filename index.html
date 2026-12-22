@@ -351,6 +351,16 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
 <div id="autoPanel">
+        <div class="btns"><button class="btn small" id="photoAdd">Add photo or logo</button><span class="note" id="photoName"></span></div>
+        <div class="hidden" id="photoSettings">
+          <label class="f">Use image<select id="photoMode">
+            <option value="auto">From prompt · trace by default</option>
+            <option value="trace">Trace the image outline</option>
+            <option value="contain">Fit the image on the part</option>
+            <option value="cover">Fill the face · crop edges</option>
+          </select></label>
+          <p class="note">Choose a free shape and style for artwork on a part. A fitted box uses the flat outside of the lid. Open boxes use the underside. For tracing, leave both menus on From prompt.</p>
+        </div>
         <div class="autoSizes">
           <label class="f">Width X<input id="autoX" type="number" inputmode="decimal" min="0" step="any" placeholder="120"></label>
           <label class="f">Depth Y<input id="autoY" type="number" inputmode="decimal" min="0" step="any" placeholder="80"></label>
@@ -2103,6 +2113,17 @@ function containBox(sf, o) {
   return { x: o.inset, y: o.inset, w: Math.max(1, sf.W - 2 * o.inset), h: Math.max(1, sf.H - 2 * o.inset) };
 }
 function applyPlacement(ctx, pl, art) { ctx.translate(pl.cx, pl.cy); ctx.rotate(pl.rot * Math.PI / 180); ctx.scale(pl.k, pl.k * pl.ky); ctx.translate(-art.aw0 / 2, -art.ah0 / 2); }
+// The minimum normalized distance to an edge is at a vertex or a diagonal crossing.
+function inscribedScale(loops,cx,cy,w,h) {
+  if(!w||!h||!loops.reduce((hit,l)=>hit!==inside(cx,cy,l),false))return 1;
+  let best=1;
+  for(const l of loops)for(let j=l.length-2,i=0;i<l.length;j=i,i+=2){
+    const x=(l[j]-cx)/w,y=(l[j+1]-cy)/h,dx=(l[i]-l[j])/w,dy=(l[i+1]-l[j+1])/h;
+    for(const t of [0,(y-x)/(dx-dy),(-y-x)/(dx+dy)])
+      if(t>=0 && t<=1)best=Math.min(best,Math.max(Math.abs(x+t*dx),Math.abs(y+t*dy)));
+  }
+  return best>0?best:1;
+}
 function computePlacement(sf, art, o) {
   sf = sf || S.surf; art = art || S.art; if (!sf || !art) return null; o = o || placementOpts();
   let mode = o.mode, rot = o.rot, ky = 1, k, cx = sf.W / 2, cy = sf.H / 2;
@@ -2110,6 +2131,10 @@ function computePlacement(sf, art, o) {
     const key = [sf.label, sf.W.toFixed(2), sf.H.toFixed(2), sf.loops.length, o.stretch].join("|");
     if (!S.snap || S.snap.art !== S.artImg || S.snap.key !== key) { const r = art.img ? autoSnap() : null; S.snap = r ? { ...r.p, score: r.s, art: S.artImg, key } : null; if (S.snap) { $("pRot").value = S.snap.rot; S.snapRot = true; } }
     if (S.snap) { k = S.snap.k; ky = S.snap.ky; cx = S.snap.cx; cy = S.snap.cy; rot = S.snap.rot; } else mode = "contain";
+  }
+  if(art.bound && mode==="cover" && rot===0){
+    const k=sf.W/art.aw0;
+    return {cx:cx+o.ox,cy:cy+o.oy,k,ky:sf.H/art.ah0/k,w:sf.W,h:sf.H,fw:sf.W,fh:sf.H,rot,mode};
   }
   const sw = rot % 180 !== 0;
   if (mode === "cover" || mode === "contain") {
@@ -2119,6 +2144,8 @@ function computePlacement(sf, art, o) {
     if (o.stretch) { if (!sw) { k = b.w / art.aw0; ky = b.h / (art.ah0 * k); } else { k = b.h / art.aw0; ky = b.w / (art.ah0 * k); } }
     else { const FW = sw ? art.ah0 : art.aw0, FH = sw ? art.aw0 : art.ah0; k = mode === "cover" ? Math.max(b.w / FW, b.h / FH) : Math.min(b.w / FW, b.h / FH); }
     cx = b.x + b.w / 2; cy = b.y + b.h / 2;
+    if(mode==="contain" && S.spec?.photoFit && !o.stretch && sf.loops.length)
+      k*=inscribedScale(sf.loops,cx,cy,k*(sw?art.ah0:art.aw0)/2,k*(sw?art.aw0:art.ah0)/2);
   } else if (mode === "keep") {
     const FW = sw ? art.ah0 : art.aw0, FH = sw ? art.aw0 : art.ah0;
     let kw = o.keepW; if (!kw) { kw = Math.min(sf.W / FW, sf.H / FH) * art.aw0 * 0.9; if (sf === S.surf) S.keepW = kw; }
@@ -4091,13 +4118,13 @@ function syncModelControls() {
 /* pinned size: X × Y × Z kept for every new image (saved on this device) */
 S.box = (() => { try { const v = JSON.parse(localStorage.getItem("omni-size-box") || "null"); if (v && v.x > 0 && v.y > 0 && v.z > 0) return v; } catch (e) {} return { on: false, x: 55, y: 35, z: 4.2 }; })();
 function saveBox() { try { localStorage.setItem("omni-size-box", JSON.stringify(S.box)); } catch (e) {} }
-const boxOn = () => !!(S.box && S.box.on && S.spec && S.spec.kind !== "stl");
+const boxOn = () => !!(S.box && S.box.on && S.spec && !S.spec.explicitPhotoSize && S.spec.kind !== "stl");
 // background color chosen on an artwork-shaped part: keep the artwork's shape and add a band of the background color around it (part of the size)
 const BG_RIM = 2;
 const bgRimOn = () => !!(S.spec && S.spec.kind === "cutout" && $("bgFill").value === "ink");
 const cutSpec = sp => sp.kind === "cutout" && $("bgFill").value === "ink" && !(+sp.margin > 0) ? { ...sp, margin: BG_RIM } : sp;
 function pinUi() {
-  const b = S.box, on = !!b.on, txt = `${n1(b.x)} × ${n1(b.y)} × ${n1(b.z)} mm`;
+  const b = S.box, on = !!b.on && !S.spec?.explicitPhotoSize, txt = `${n1(b.x)} × ${n1(b.y)} × ${n1(b.z)} mm`;
   $("pinBtn").setAttribute("aria-pressed", on); $("pinBtn").textContent = on ? `📌 Size kept: ${txt}` : "📌 Keep this size for new images";
   $("pinCreateNote").classList.toggle("hidden", !on); $("pinCreateNote").textContent = on ? `New parts use your kept size: ${txt} (change it under Exact dimensions).` : "";
   const pn = $("pinNote"); pn.classList.toggle("hidden", !on || !S.spec || S.spec.kind === "stl");
@@ -4113,7 +4140,7 @@ function startModel(spec, dims, lock, driver, viaOutline) {
   $("boxPanel").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
   $("meshSummary").textContent="Checking geometry…";
   S.approval = null; if (typeof RV !== "undefined") RV.sheet = null;
-  if (S.box && S.box.on && spec.kind !== "stl") dims = { x: S.box.x, y: S.box.y, z: S.box.z };
+  if (S.box && S.box.on && spec.kind !== "stl" && !spec.explicitPhotoSize) dims = { x: S.box.x, y: S.box.y, z: S.box.z };
   histButtons(); if (spec.kind !== "stl") S.draft = $("protoMode").checked; S.draftMs = null; S.base = null; S.surf = null; S.lastPreview = null; S.spec = spec; S.dims = { ...dims }; S.dims0 = { ...dims }; S.lock = lock; S.driver = driver || "x"; S.surfSel = "top"; S.keepW = 0;
   S.rot = { x: 0, y: 0, z: 0 }; const P = PRINTERS[$("printer").value]; S.pos = { x: P[0] / 2, y: P[1] / 2, z: 0 };
   $("pOx").value = 0; $("pOy").value = 0; S.nameEdited = false;
@@ -4479,6 +4506,10 @@ function exportGate(kind, st) {
 }
 async function exportFile(which, statusEl) {
   const st = statusEl || $("xStatus"); if (!S.base || !S.surf) return; if (draftGuard(st)) return;
+  if(["png","svg","all","white","test"].includes(which)){
+    if(geometryPending || buildFailed){st.textContent="Wait for the model to finish building successfully before exporting.";return;}
+    clearTimeout(artTimer);refreshArt();
+  }
   if (S.exporting) { st.textContent = "An export is already running."; return; }
   const gate = exportGate(which, st); if (!gate) return;
   const approvedId=genId, approvedSpec=S.spec, approvedMesh=allTris();
@@ -4493,6 +4524,12 @@ async function exportFile(which, statusEl) {
       throw new UserError("The model changed during export. Review the updated part and export again.");
     const chk = exportChecks(), v = chk.v;
     let res, G = printGeom(dpi, bleed, cal), png = null;
+    const printState=()=>JSON.stringify([controlState(),calib(),S.pl,S.surfSel,S.units]);
+    const original=printState(),image=S.artImg;
+    const checkPrint=()=>{
+      if(genId!==approvedId || S.spec!==approvedSpec || S.surf!==G.sf || image!==S.artImg || printState()!==original || geometryPending || buildFailed)
+        throw new UserError("The image or part changed during export. Review the print preview and export again.");
+    };
     const stl = () => {
       if (genId!==approvedId || S.spec!==approvedSpec || !S.base || allTris()!==approvedMesh || approvalStatus().state==="stale" && !gate.tag)
         throw new UserError("The model changed during export. Review the updated part and export again.");
@@ -4502,7 +4539,8 @@ async function exportFile(which, statusEl) {
     }, direct = !dlApi || !!S.sink;
     const standStl = () => { const P = PRINTERS[$("printer").value], t = S.stand.tris, o = new Float32Array(t.length), dx = P[0] / 2 - S.stand.w / 2, dy = P[1] / 2 - S.stand.d / 2; for (let i = 0; i < t.length; i += 3) { o[i] = t[i] + dx; o[i + 1] = t[i + 1] + dy; o[i + 2] = t[i + 2]; } return stlBinary(o); };
     const hasStand = S.stand && S.stand.tris;
-    if (["png", "svg", "all"].includes(which)) { const r = await pngTiled(G, "print", prog("Print image"), ctl.signal); png = r.u8; S.lastPng = readPngHeader(png); }
+    if (["png", "svg", "all"].includes(which)) { const r = await pngTiled(G, "print", prog("Print image"), ctl.signal); png = r.u8; checkPrint(); S.lastPng = readPngHeader(png);
+      if(!S.lastPng || S.lastPng.unit!==1 || ["w","h","ppmX","ppmY"].some(k=>S.lastPng[k]!==G[k]))throw new UserError("PNG size verification failed. Check print dimensions."); }
     if (which === "stand") { if (!hasStand) throw new UserError("Turn on Stand base first."); res = direct ? await saveFile(`${F.stand}.stl`, standStl()) : await saveFile(`${F.stand}.zip`, zip([{ name: `${F.stand}.stl`, data: standStl() }])); }
     else if (which === "stl") res = direct ? await saveFile(`${F.stl}.stl`, stl()) : await saveFile(`${F.stl}.zip`, zip([{ name: `${F.stl}.stl`, data: stl() }]));
     else if (which === "png") res = await saveFile(`${F.png}.png`, png);
@@ -4515,7 +4553,7 @@ async function exportFile(which, statusEl) {
     else if (which === "tplpng") { const t = templatePng(dpi); res = await saveFile(`${F.tpl}_${dpi}ppi.png`, await canvasPng(t.canvas, t.dpi)); }
     else if (which === "all") {
       const white = await pngTiled(G, "white", prog("White layer"), ctl.signal), test = await pngTiled(G, "test", prog("Alignment test"), ctl.signal);
-      st.textContent = "Packing the zip…";
+      checkPrint(); st.textContent = "Packing the zip…";
       const report = chk.rows.map(x => x[0].toUpperCase() + ": " + x[1].replace(/<[^>]+>/g, "")).join("\n");
       res = await saveFile(`${F.bundle}.zip`, zip([
         { name: `${F.stl}.stl`, data: stl() }, ...(hasStand ? [{ name: `${F.stand}.stl`, data: standStl() }] : []), { name: `${F.png}.png`, data: png }, { name: `${F.svg}.svg`, data: printSvg(png, G) },
@@ -4886,8 +4924,14 @@ function oeRegion(A, xi, yi) {
   rebuildMask(A);
 }
 function syncOutlineControls() { const A = S.artImg; if (!A) return; $("oBg").value = A.bgMode; $("oTol").value = A.tol; $("oSmooth").value = A.smooth; $("oHoles").value = A.holes; $("oSpeck").checked = A.speck; }
-let oeTimer = null;
-function oeSetting() { const A = S.artImg; if (!A) return; A.bgMode = $("oBg").value; A.tol = +$("oTol").value; A.smooth = +$("oSmooth").value; A.holes = $("oHoles").value; A.speck = $("oSpeck").checked; clearTimeout(oeTimer); oeTimer = setTimeout(() => { rebuildMask(A); S.snap = null; drawOutline(); }, 120); }
+let oeTimer = null, pendingOutline=null;
+function flushOutline(){
+  clearTimeout(oeTimer); oeTimer=null;
+  const A=pendingOutline; pendingOutline=null;
+  if(!A || A!==S.artImg)return;
+  rebuildMask(A); S.snap=null; drawOutline();
+}
+function oeSetting() { const A = S.artImg; if (!A) return; A.bgMode = $("oBg").value; A.tol = +$("oTol").value; A.smooth = +$("oSmooth").value; A.holes = $("oHoles").value; A.speck = $("oSpeck").checked; clearTimeout(oeTimer); pendingOutline=A; oeTimer=setTimeout(flushOutline,120); }
 function openOutline(ret) { if (!S.artImg) return; S.outlineReturn = ret; syncOutlineControls(); go("outline"); }
 (() => {
   const c = $("viewOutline"); let painting = false, last = null;
@@ -4913,7 +4957,7 @@ for (const [id, t] of [["oToolRegion", "region"], ["oToolAdd", "add"], ["oToolEr
 for (const id of ["oBg", "oTol", "oSmooth", "oHoles", "oSpeck"]) $(id).addEventListener("input", oeSetting);
 $("oUndo").onclick = () => { const A = S.artImg; if (!A || !A.undo.length) return; A.edits = A.undo.pop(); rebuildMask(A); S.snap = null; drawOutline(); };
 $("oReset").onclick = () => { const A = S.artImg; if (!A) return; oePush(A); A.edits.fill(0); rebuildMask(A); S.snap = null; drawOutline(); };
-$("oDone").onclick = () => { if (!S.artImg || S.artImg.empty) return; S.snap = null;
+$("oDone").onclick = () => { flushOutline(); if (!S.artImg || S.artImg.empty) return; S.snap = null;
   // a whole rectangular image (photo) has no outline to snap to: fill the surface upright instead
   if (S.artImg.bgMode === "keep" && getMode() === "snap") { setMode("cover"); $("pRot").value = 0; S.snapRot = false; } markDone("model"); go(S.outlineReturn || "measure"); scheduleGeo(true); };
 
@@ -5125,7 +5169,7 @@ async function loadSaved() {
   try { localStorage.getItem("x"); return Array.isArray(ls) ? ls : []; } catch (e) { return null; }
 }
 async function writeSaved(list) { if (await kvSet("saved", list)) return true; try { localStorage.setItem(SKEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
-function controlState() { const ids = ["ltText","ltPos","ltFont","ltFg","ltOutline","ltOutlineW","bgFill","bg1","bg2","border","borderW","fStyle","fRaise","fLevels","fStep","fFrom","pInset","pRot","pOx","pOy","printer","nozzle","dpi","bleed","fname"]; const o = {}; for (const id of ids) o[id] = $(id).value; o.grad = $("grad").checked; o.tab = $("pTab").checked; o.stretch = $("pStretch").checked; o.mode = getMode(); return o; }
+function controlState() { const ids = ["ltText","ltPos","ltFont","ltFg","ltOutline","ltOutlineW","bgFill","bg1","bg2","border","borderW","fStyle","fRaise","fLevels","fStep","fFrom","pInset","pRot","pOx","pOy","printer","nozzle","dpi","bleed","fname"]; const o = {}; for (const id of ids) o[id] = $(id).value; o.grad = $("grad").checked; o.tab = $("pTab").checked; o.stretch = $("pStretch").checked; o.offsetUnits=S.units; o.mode = getMode(); return o; }
 function projectItem() {
   const pv = S.lastPreview, thumbC = document.createElement("canvas");
   if (pv) { const s = Math.min(240 / pv.canvas.width, 240 / pv.canvas.height); thumbC.width = Math.max(1, Math.round(pv.canvas.width * s)); thumbC.height = Math.max(1, Math.round(pv.canvas.height * s)); thumbC.getContext("2d").drawImage(composeFace(pv), 0, 0, thumbC.width, thumbC.height); }
@@ -5202,8 +5246,13 @@ async function offerRestore() {
   $("restoreYes").onclick = () => { $("restoreBar").classList.add("hidden"); openSaved(ck); };
   $("restoreNo").onclick = () => { $("restoreBar").classList.add("hidden"); kvDel("checkpoint"); };
 }
+function restoreOffsetUnits(o){
+  if(o.offsetUnits && o.offsetUnits!==S.units)
+    for(const id of ["pOx","pOy","pInset"]) $(id).value=+(Number(o[id])*(S.units==="in"?1/25.4:25.4)).toFixed(7);
+}
 async function openSaved(it) {
   for (const [id, v] of Object.entries(it.controls)) if ($(id)) $(id).value = v;
+  restoreOffsetUnits(it.controls);
   $("grad").checked = !!it.controls.grad; $("pTab").checked = !!it.controls.tab; setMode(it.controls.mode || "cover"); setFilament(it.filament);
   $("pRot").value = it.controls.pRot || "0"; $("pStretch").checked = !!it.controls.stretch; S.snapRot = false;
   S.artImg = null;
@@ -5234,6 +5283,7 @@ function histButtons() { $("undoBtn").disabled = H.idx <= 0; $("redoBtn").disabl
 function histApply(s) {
   H.lock = true; clearTimeout(H.timer);
   for (const [id, v] of Object.entries(s.controls)) if ($(id) && id !== "mode" && id !== "grad") $(id).value = v;
+  restoreOffsetUnits(s.controls);
   $("grad").checked = !!s.controls.grad; $("pTab").checked = !!s.controls.tab; $("pStretch").checked = !!s.controls.stretch; setMode(s.controls.mode || "cover"); setFilament(s.filament);
   if (s.stl) S.stl = s.stl; S.draft = !!s.draft; S.spec = { ...s.spec }; S.dims = { ...s.dims }; setLock(s.lock); S.driver = s.driver; S.pos = { ...s.pos }; S.rot = { ...s.rot }; S.surfSel = s.surfSel; S.keepW = s.keepW; S.keepH = s.keepH;
   S.artImg = s.art; if (s.art && s.edits) { s.art.edits = s.edits.slice(); rebuildMask(s.art); }
@@ -5367,14 +5417,17 @@ $("uMm").onclick = () => setUnits("mm"); $("uIn").onclick = () => setUnits("in")
 function renderRefs() {
   const row = $("refRow"); row.innerHTML = "";
   S.refs.forEach((r, i) => { const d = document.createElement("div"); d.className = "ref"; d.innerHTML = `<img alt="Reference ${i + 1}" src="${r.url}"><button aria-label="Remove reference ${i + 1}">×</button>`; d.querySelector("button").onclick = e => { e.stopPropagation(); URL.revokeObjectURL(r.url); S.refs.splice(i, 1); renderRefs(); }; row.appendChild(d); });
+  $("photoSettings").classList.toggle("hidden",!S.refs.length);
+  $("photoName").textContent=S.refs.length===1?S.refs[0].file.name:S.refs.length?S.refs.length+" images":"";
+  if(!S.refs.length)$("photoMode").value="auto";
   if (S.refs.length) $("imageTools").open=true;
   $("asisBtn").disabled = !S.refs.length;
-  if ($("stlSource").value === "auto") refreshAuto();
+  if ($("stlSource").value === "auto") {cancelAuto(); $("cloudOK").checked=false;refreshAuto();}
   if ($("descText").value.trim()) $("descText").dispatchEvent(new Event("input"));
 }
 function hasTransparency(c) { try { const g = c.getContext("2d", { willReadFrequently: true }), w = c.width, h = c.height, d = g.getImageData(0, 0, w, h).data; let t = 0, n = 0; for (let i = 3; i < d.length; i += 4 * 97) { n++; if (d[i] < 250) t++; } return t / n > 0.02; } catch (e) { return false; } }
 function addRefs(files) { for (const f of files) { if (!/^image\//.test(f.type) || S.refs.length >= 5) continue; S.refs.push({ file: f, url: URL.createObjectURL(f) }); } renderRefs(); }
-$("upZone").onclick = () => $("upFile").click();
+$("photoAdd").onclick=$("upZone").onclick = () => $("upFile").click();
 $("stlBtn").title = "Tip: upload the image first, then import the STL made from it, and the artwork snaps to the model's outline.";
 $("upZone").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("upFile").click(); } };
 $("upFile").onchange = e => { addRefs(e.target.files); e.target.value = ""; };
@@ -5471,6 +5524,7 @@ document.querySelectorAll(".stp .sb").forEach(b => b.addEventListener("click", (
 $("lockBtn").onclick = () => setLock(!S.lock);
 $("nfcUseRec").onclick = () => { if (!S.spec || !S.spec.nfc) return; S.spec.nfc.autoSize = true; $("nfcAuto").checked = true; scheduleGeo(true); };
 $("pinBtn").onclick = () => {
+  if(S.spec?.explicitPhotoSize) {delete S.spec.explicitPhotoSize; S.box.on=false;}
   if (S.box.on) S.box.on = false; else { const d = S.dims || S.box; S.box = { on: true, x: +(+d.x).toFixed(2), y: +(+d.y).toFixed(2), z: +(+d.z).toFixed(2) }; }
   saveBox(); pinUi(); writeDims(); if (S.spec && S.spec.kind === "cutout") scheduleGeo(true);
 };
@@ -5687,10 +5741,10 @@ function solidSTL(plan) {
 function wantsSolid(v) {
   return $("solidMode").checked || (/^(?:(?:please|make|create|build|a|an|solid|rectangular)\s+)*(plate|disc|disk|rectangle)\b/i.test(v) && /\d\s*(?:mm|cm|in)?\s*[x×]\s*[\d.]+\s*(?:mm|cm|in)?\s*[x×]/i.test(v) && !/\b(?:nfc|keychain|tag|ornament|stand|sign|text|rounded|lip|rim|coaster)\b/i.test(v)) || /\b(?:tray|box|block|cylinder|washer|tube|spacer|bore)\b|(?:center(?:ed)?|central|centre) (?:through )?hole\b/i.test(v);
 }
-function previewSolid(v,el,build) {
+function previewSolid(v,el,build,photo) {
   try {
     const plan=solidPlan(v);
-    if (S.refs.length) throw new Error("Remove attached images for a dimension-only precision STL.");
+    if (S.refs.length && !photo) throw new Error("Remove attached images for a dimension-only precision STL.");
     const P=PRINTERS[$("printer").value];
     if ([plan.x,plan.y,plan.z].some((d,i)=>d>P[i])) throw new Error(plan.summary+" exceeds the selected build volume. Check the printer and orientation.");
     el.className="status"; el.textContent=plan.summary;
@@ -5700,7 +5754,7 @@ function previewSolid(v,el,build) {
     $("ltText").value=""; setMode("contain"); $("pRot").value=0;
     startModel({kind:"stl",product:"custom",descName:plan.kind,request:v,understood:plan.summary,precisionSolid:true},
       {x:plan.x,y:plan.y,z:plan.z},true,"x");
-    S.surfSel="auto";
+    S.surfSel="auto"; placePhoto(photo);
   } catch (e) { el.className="status err"; el.textContent=e.message; $("solidHelp").open=true; }
 }
 $("solidMode").onchange=()=>{ $("solidHelp").open=$("solidMode").checked; $("descText").dispatchEvent(new Event("input")); };
@@ -5780,13 +5834,14 @@ $("descBtn").onclick = async () => {
 // Auto with a photo: built on this device from the picture, at the sizes typed in Width / Depth / Height.
 async function buildFromPhoto(st) {
   if ($("freeShape").value || $("freeStyle").value || $("autoMulti").checked) throw new Error("To trace a photo, set Free shape and Build style to From prompt and turn off multiple pieces.");
-  const v = $("descText").value.trim(); if (v && wantsSolid(v)) throw new Error("A photo makes a flat traced part. Remove the photo to build a tray, box or other solid from text.");
+  const v = $("descText").value.trim();
   const factor = { mm: 1, in: 25.4, cm: 10 }[$("autoUnits").value], size = {};
   for (const k of ["x", "y", "z"]) { const f = $("auto" + k.toUpperCase()); if (f.value === "" && !f.validity.badInput) continue; const n = +(Number(f.value) * factor).toFixed(3); if (!(n > 0 && n <= 600)) throw new Error("Sizes must be more than 0 and no larger than 600 mm."); size[k] = n; }
-  await buildFromText(v || "plate", size, st);
+  await buildFromText(v || "plate", size, st, $("photoMode").value==="trace" || /\b(?:trace|outlined?|silhouette|cutout)\b/i.test(v));
 }
-async function buildFromText(v, size, out) {
+async function buildFromText(v, size, out,trace=false) {
   const P = parseDescription(v); Object.assign(P, size);
+  if(trace)P.shape=null;
   const plan = planFromDescription(P);
   if (P.notes.length) { out.className="status err"; out.textContent=P.notes.join(" "); return; }
   resetDesignStyle();
@@ -5799,6 +5854,7 @@ async function buildFromText(v, size, out) {
       if (!(P.x || P.y)) { const L = P.size || { keychain: 55, plate: 80 }[P.product] || 60; if (asp <= 1) { plan.dims.x = L; plan.dims.y = +(L * asp).toFixed(2); } else { plan.dims.y = L; plan.dims.x = +(L / asp).toFixed(2); } }
       else if (P.y && !P.x) { plan.dims.y = +P.y.toFixed(2); plan.dims.x = +(P.y / asp).toFixed(2); } // "60 mm tall": the height is what was asked for
       else if (P.x && !P.y) { plan.dims.x = +P.x.toFixed(2); plan.dims.y = +(P.x * asp).toFixed(2); }
+      if(P.x || P.y || P.z) plan.spec.explicitPhotoSize=true;
       if (P.x && P.y) plan.spec.fit = [+P.x.toFixed(2), +P.y.toFixed(2)]; // fit inside both sizes without stretching
       plan.spec.descName = (S.artImg.label || "image") + " " + P.product;
     }
@@ -5812,6 +5868,9 @@ async function buildFromText(v, size, out) {
   const photo = S.artImg && !hasTransparency(S.artImg.src);
   if (S.artImg && plan.spec.kind === "shape" && photo) S.artImg = prepareArt(S.artImg.src, "keep", 18, null, S.artImg.label, S.artImg.src.width * (S.artImg.pxPerSrc || 1));
   setMode(S.artImg && (plan.spec.kind === "cutout" || photo) ? "cover" : "contain"); $("pRot").value = 0; $("pTab").checked = false;
+  if(S.artImg && plan.spec.kind==="cutout"){
+    $("pStretch").checked=false; $("pInset").value=0; $("bgFill").value="filament"; $("borderW").value=0;
+  }
   const outline = !!S.artImg && plan.spec.kind === "cutout"; // the outline only needs checking when the 3D shape follows the picture
   const side = plan.spec.kind !== "cutout" ? "x" : P.y && !P.x ? "y" : P.x && !P.y ? "x" : plan.dims.y > plan.dims.x ? "y" : "x";
   startModel(plan.spec, plan.dims, plan.lock, side, outline);
@@ -7301,6 +7360,15 @@ function drawBoxPair(active) {
     ctx.beginPath();path(hole,i?h:boxSet.route.pair.floor);ctx.fillStyle="#98a9ed";ctx.fill();ctx.restore();
   });
 }
+function placePhoto(photo){
+  if(!photo)return;
+  S.artImg=photo.art; S.snap=null; S.spec.photoFit=true;
+  $("pStretch").checked=false; $("pInset").value=0; $("pRot").value=0;
+  $("bleed").value=0; $("borderW").value=0; $("bgFill").value="filament"; $("fStyle").value="flat";
+  setMode(photo.mode);
+  S.surfSel=photo.bottom?{n:[0,0,-1],c:[.5,.5,0]}:"top";
+  setView("2d");
+}
 function showBoxPiece(i) {
   const {route,pieces}=boxSet, st=pieces[i];
   resetDesignStyle(); S.stl={...st,tris:st.tris.slice()}; S.draft=false; S.artImg=null; S.design=null; S.snap=null;
@@ -7308,6 +7376,7 @@ function showBoxPiece(i) {
   const dims={}; for (const k of ["x","y","z"]) dims[k]=+st.nat[k].toFixed(5);
   startModel({kind:"stl",product:"custom",descName:st.name,request:route.req,understood:route.why,precisionSolid:true,boxSession:boxSet.id},dims,true,"x");
   S.surfSel="auto";
+  if(i)placePhoto(boxSet.photo);
   drawBoxPair(i);
   $("boxSummary").textContent=(i?"Lid · flat face down, lip up. ":"Base · opening up. ")+route.why;
   $("boxPanel").classList.remove("hidden");
@@ -7418,13 +7487,38 @@ function routePart(text, dims, multi, printer) {
   return {req,dims:normalized.target,multi,model:technical?"anthropic/claude-haiku-4-5":"openai/gpt-5-mini",
     why:technical?"Claude Haiku · optional AI for technical details. Review sizes before sending.":"GPT-5 mini · optional AI for custom geometry. Review sizes before sending."};
 }
+function photoRequest(){
+  if(!S.refs.length)return null;
+  if(S.refs.length!==1 || $("autoMulti").checked)throw new Error("Use one photo and one item in Auto. Fitted lids print separately.");
+  const raw=$("descText").value.trim(), choice=$("photoMode").value;
+  const box=/\b(?:box|jar|bin|container|lid|tray|block|solid|washer|cylinder|tube|spacer)\b/i.test(raw);
+  const menu=$("freeShape").value || $("freeStyle").value;
+  const explicitlyTrace=/\b(?:trace|outlined?|silhouette|cutout)\b/i.test(raw);
+  if(choice==="trace" || (choice==="auto" && explicitlyTrace)){
+    if(menu || box)throw new Error("For a flat trace, clear the shape and style and remove box instructions. Choose Fit for artwork on a box.");
+    return null;
+  }
+  if(!menu && !box && choice==="auto" && !wantsSolid(raw))return null;
+  const lid=/\b(?:on|onto)\s+(?:(?:the|my|its|a)\s+)?(?:outside of (?:the )?)?lid\b/i.test(raw);
+  let prompt=raw.replace(/\b(?:and\s+)?(?:(?:with|put|place|print|center|add|use|apply)\s+)?(?:(?:the|my|an?|this|uploaded|attached)\s+)*(?:photo|image|picture|logo|artwork)\b(?:\s+(?:centered|(?:on|onto)\s+(?:(?:the|my|its|a)\s+)?(?:outside of (?:the )?)?(?:lid|top|face|it|bottom)|on(?=\s+(?:a |the )?(?:box|plate|round|square|rectangle|oval|solid))))?/gi," ")
+    .replace(/\b(?:full bleed|edge to edge|fill the face)\b/gi," ").replace(/\s+/g," ").trim();
+  if(lid && !/\blid\b/i.test(prompt))prompt+=" box with fitted lid";
+  return {prompt:prompt.trim()|| (menu?"":"rectangular solid"),mode:choice==="cover" || (choice==="auto" && /\b(?:full bleed|edge to edge|fill the face)\b/i.test(raw))?"cover":"contain"};
+}
 function currentPart() {
+  const photo=photoRequest();
+  const route=geometryRequest(photo?.prompt??$("descText").value.trim());
+  if(!photo)return route;
+  if(route.model)throw new Error("Use a supported free shape or simplify the description. The uploaded photo stays on this device.");
+  const bottom=route.pair || route.single?.tray || route.native?.features.some(f=>/^pocket_|^slot/.test(f.id)) || (route.local && solidPlan(route.local).tray);
+  return {...route,photoMode:photo.mode,bottom:!!bottom,why:route.why+" · Artwork on "+(route.pair?"outside of lid":bottom?"flat underside":"top face")+(photo.mode==="cover"?" · crop to fill":" · centered fit")};
+}
+function geometryRequest(prompt) {
   const fields=["autoX","autoY","autoZ"].map(id=>$(id));
   const factor={mm:1,in:25.4,cm:10}[$("autoUnits").value];
   const shape=$("freeShape").value, style=$("freeStyle").value;
   const dims=fields.some(f=>f.value!=="" || f.validity.badInput) ? fields.map(f=>+(Number(f.value)*factor).toFixed(6)) : null;
   if(dims && (shape==="round" || shape==="square") && !fields[1].value && !fields[1].validity.badInput) dims[1]=dims[0];
-  let prompt=$("descText").value.trim();
   if (shape || style) {
     if ($("autoMulti").checked) throw new Error("Turn off multiple pieces for the free shape controls. Lids print separately.");
     const suffix={lid:"box with fitted lid",open:"box no lid",solid:"solid"}[style]||"";
@@ -7457,9 +7551,9 @@ function refreshAuto() {
   $("autoStatus").textContent=""; btn.disabled=false; btn.textContent="Build my part";
   $("cloudInfo").classList.add("hidden");
   st.className="status"; st.textContent="";
-  if (S.refs.length) { st.textContent="0 credits · Traces your photo on this device and keeps its proportions."; return; }
-  if (!$("descText").value.trim() && !$("freeShape").value && !$("freeStyle").value) return;
   try {
+    if (S.refs.length && !photoRequest()) {st.textContent="0 credits · Local photo build. A named shape uses the image as artwork. Otherwise Omni traces its outline.";return;}
+    if (!S.refs.length && !$("descText").value.trim() && !$("freeShape").value && !$("freeStyle").value) return;
     const route=currentPart(); st.textContent=route.why;
     if (route.model && route.dims) st.textContent="Target "+route.dims.join(" × ")+" mm · "+route.why;
     if (route.single || route.pair || route.local || route.native) return;
@@ -7509,28 +7603,36 @@ $("autoBuild").onclick=async()=>{
   st.className="status"; st.textContent="";
   let job;
   try {
-    if (S.refs.length) { $("imageTools").open=true; return await buildFromPhoto(st); }
-    const route=currentPart();
+    if (S.refs.length && !photoRequest()) { $("imageTools").open=true; return await buildFromPhoto(st); }
+    const route=currentPart(), ref=S.refs[0], requested=JSON.stringify(route);
+    let photo;
+    if(ref){
+      job=activeAuto={timer:setTimeout(cancelAuto,180000)};
+      $("autoBuild").disabled=true;st.textContent="Preparing your artwork locally…";
+      const im=await fileToImage(ref.file);
+      if(activeAuto!==job || ref!==S.refs[0] || S.step!=="model" || key!==$("printer").value || JSON.stringify(currentPart())!==requested)return;
+      const art=prepareArt(toCanvas(im,2400),"keep",18,null,ref.file.name.replace(/\.[^.]+$/,""),im.naturalWidth);
+      photo={art,mode:route.photoMode,bottom:route.bottom};
+    }
     if (route.single) {
       const piece=solidSTL(route.single);
       resetDesignStyle(); S.stl=piece; S.draft=false; S.artImg=null; S.design=null; S.snap=null;
       $("ltText").value=""; setMode("contain"); $("pRot").value=0;
       startModel({kind:"stl",product:"custom",descName:piece.name,request:route.req,understood:route.why,precisionSolid:true},{...piece.nat},true,"x");
-      S.surfSel="auto"; return;
+      S.surfSel="auto"; placePhoto(photo); return;
     }
     if (route.pair) {
-      boxSet={route,pieces:boxPieces(route.pair),id:Date.now()};
+      boxSet={route,pieces:boxPieces(route.pair),photo,id:Date.now()};
       $("boxApproval").checked=false; $("boxResult").textContent="";
-      showBoxPiece(0); return;
+      showBoxPiece(photo?1:0); return;
     }
-    if (route.local) return previewSolid(route.local,st,true);
+    if (route.local) return previewSolid(route.local,st,true,photo);
     const saved=route.native ? {d:{},R:route.native} : cachedRecipe(route,key);
     if (!saved && !$("cloudOK").checked) throw new Error("Allow one AI request or choose a local example.");
     if (!saved && !window.puter?.ai?.chat) { refreshAuto(); return; }
     // Compare immutable input values. Building enriches a local recipe with printer and brief.
-    const requested=JSON.stringify(route);
-    job=activeAuto={timer:setTimeout(cancelAuto,180000)};
-    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===requested;
+    if(!job) job=activeAuto={timer:setTimeout(cancelAuto,180000)};
+    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && key===$("printer").value && S.step==="model" && S.refs[0]===ref && JSON.stringify(currentPart())===requested;
     $("autoBuild").disabled=true; $("autoCancel").classList.remove("hidden");
     let parsed=saved;
     if (!saved) {
@@ -7549,6 +7651,7 @@ $("autoBuild").onclick=async()=>{
     }
     st.textContent="Checking dimensions, mesh and printer fit…";
     const built=await buildCheckedRecipe(parsed,route.req,route.multi,st,valid,route.dims);
+    if (built && photo) placePhoto(photo);
     if (built && !saved) rememberRecipe(route,key,parsed);
     if (built) st.textContent="";
   } catch(e) {
@@ -7559,7 +7662,7 @@ $("autoBuild").onclick=async()=>{
   } finally { if (job) endAuto(job); }
 };
 $("cloudOK").checked=false;
-for (const id of ["descText","freeShape","freeStyle","autoX","autoY","autoZ","autoUnits","autoMulti","cloudOK","printer","profileSel","stlSource"])
+for (const id of ["descText","photoMode","freeShape","freeStyle","autoX","autoY","autoZ","autoUnits","autoMulti","cloudOK","printer","profileSel","stlSource"])
   $(id).addEventListener("input",()=>{
     if (id!=="cloudOK") $("cloudOK").checked=false;
     cancelAuto(); refreshAuto();
