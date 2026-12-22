@@ -296,11 +296,38 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
   <label class="check proto" for="protoMode"><input type="checkbox" id="protoMode"> <span><b>Prototype first.</b> Build a fast low-res concept to look at, then tap <b>Build final</b> for the print-ready file. Downloads stay locked while it's a draft.</span></label>
   <div class="maker">
     <div class="describe">
-      <label class="f" for="descText">Describe it · no credits
+      <label class="f" for="stlSource">Create with
+        <select id="stlSource">
+          <option value="local">Omni · local builder</option>
+          <option value="ChatGPT">ChatGPT · design &amp; iterate</option>
+          <option value="Claude">Claude · detailed specifications</option>
+        </select>
+      </label>
+      <p class="note" id="sourceWhy" aria-live="polite">Choose Omni for standard shapes or parts with known dimensions. No AI account needed.</p>
+      <label class="f" for="descText">Describe your part
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
-      <div class="btns"><button class="btn primary" id="descBtn">Build it</button></div>
-      <p class="status" id="descParse">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole (or "hole inside" for no tab), raised edge, filament colors and "quoted text".</p>
+      <div id="localPanel"><div class="btns"><button class="btn primary" id="descBtn">Build it</button>
+        <label class="check"><input type="checkbox" id="solidMode"> Precision STL</label></div>
+      <details id="solidHelp"><summary>Precision STL examples · tap to try</summary>
+        <p class="note">Width × depth × height or diameter × height. Units default to mm. Use mm, cm or inches. One part, sharp corners, optional centered through hole. Review the preview before export.</p>
+        <div class="btns"><button type="button" class="btn">Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor</button>
+<button type="button" class="btn">Plate 80 x 50 x 4 mm with a 6 mm center hole</button>
+<button type="button" class="btn">Washer 25 x 3 mm, 8 mm bore</button>
+<button type="button" class="btn">Cylinder 30 mm diameter 50 mm tall</button>
+<button type="button" class="btn">Block 3 x 2 x 0.25 in</button></div>
+      </details></div>
+      <div id="providerPanel" class="hidden">
+        <p class="note">You control what you share. Copy the instructions, open your AI chat and paste them there. Attach any reference images yourself. Paste the JSON reply below. Omni builds and checks the STL on this device.</p>
+        <div class="btns"><button class="btn primary" id="copyBrief">1 · Copy instructions</button>
+          <a class="btn" id="openProvider" target="_blank" rel="noopener noreferrer"></a></div>
+        <textarea class="hidden" readonly rows="4" aria-label="Instructions to copy" id="briefFallback"></textarea>
+        <label class="f">3 · Paste AI reply<textarea rows="4" id="recipeReply" placeholder="Paste the full JSON response here"></textarea></label>
+        <label class="check"><input type="checkbox" id="multiSolid"> I requested multiple separate pieces</label>
+        <button class="btn primary" id="reviewRecipe">Check &amp; build 3D part</button>
+        <p class="status" role="status" id="replyStatus"></p>
+      </div>
+      <p class="status" id="descParse" aria-live="polite">Understands shapes (heart, star, Christmas tree, circle, square, rectangle, rounded, hexagon), products (stand, keychain, coaster, plate), sizes (100 mm, 4 in, 60 x 40 mm, 4 mm thick), NFC, key ring hole (or "hole inside" for no tab), raised edge, filament colors and "quoted text".</p>
     </div>
     <div class="or">OR</div>
     <div class="upzone" id="upZone" role="button" tabindex="0" aria-label="Upload an image">
@@ -1724,9 +1751,9 @@ async function genBase() {
 /* =========================================================
    surfaces: weld, adjacency, planar regions
    ========================================================= */
-function buildAdj(tris) {
+function buildAdj(tris, exact = false) {
   const nt = tris.length / 9, vid = new Int32Array(nt * 3), map = new Map(); let nv = 0;
-  for (let i = 0; i < nt * 3; i++) { const k = Math.round(tris[i * 3] * 1000) + "," + Math.round(tris[i * 3 + 1] * 1000) + "," + Math.round(tris[i * 3 + 2] * 1000); let v = map.get(k); if (v === undefined) { v = nv++; map.set(k, v); } vid[i] = v; }
+  for (let i = 0; i < nt * 3; i++) { const k = exact ? tris[i*3]+','+tris[i*3+1]+','+tris[i*3+2] : Math.round(tris[i * 3] * 1000) + "," + Math.round(tris[i * 3 + 1] * 1000) + "," + Math.round(tris[i * 3 + 2] * 1000); let v = map.get(k); if (v === undefined) { v = nv++; map.set(k, v); } vid[i] = v; }
   const nbr = new Int32Array(nt * 3).fill(-1), em = new Map();
   for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
     const a = vid[t * 3 + e], b = vid[t * 3 + (e + 1) % 3], key = a < b ? a * nv + b : b * nv + a, o = em.get(key);
@@ -1852,11 +1879,11 @@ function rayTri(px, py, pz, d, T, o) {
   const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = f * (d[0] * qx + d[1] * qy + d[2] * qz); if (v < 0 || u + v > 1) return false;
   return f * (e2x * qx + e2y * qy + e2z * qz) > 1e-7;
 }
-function validateMesh(T) {
+function validateMesh(T, exact = false) {
   const nt0 = T.length / 9, keep = [];
   for (let i = 0; i < nt0; i++) if (triNormal(T, i)[3] > 1e-9) keep.push(i);
   const C = new Float32Array(keep.length * 9); keep.forEach((t, k) => { for (let j = 0; j < 9; j++) C[k * 9 + j] = T[t * 9 + j]; });
-  const nt = keep.length, adj = buildAdj(C), em = new Map();
+  const nt = keep.length, adj = buildAdj(C, exact), em = new Map();
   for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
     const a = adj.vid[t * 3 + e], b = adj.vid[t * 3 + (e + 1) % 3]; if (a === b) continue;
     const key = a < b ? a * adj.nv + b : b * adj.nv + a, r = em.get(key) || [0, 0]; r[0]++; if (a < b) r[1]++; em.set(key, r);
@@ -1877,7 +1904,7 @@ function validateMesh(T) {
   // safe repair: flip shells whose volume is negative
   if (inverted.length) { const inv = new Set(inverted); for (let t = 0; t < nt; t++) if (inv.has(find(t))) { const o = t * 9; for (let j = 0; j < 3; j++) { const tmp = C[o + 3 + j]; C[o + 3 + j] = C[o + 6 + j]; C[o + 6 + j] = tmp; } } }
   const volume = shells.reduce((a, s) => a + (cav.has(s[0]) ? s[1] : Math.abs(s[1])), 0);
-  return { triangles: nt0, degenerate: nt0 - nt, open, nonman, flip, shells: shells.length, inverted: inverted.length, cavities: cavities.length, volume, clean: C, ok: open === 0 && nonman === 0 && flip === 0 };
+  return { triangles: nt0, degenerate: nt0 - nt, open, nonman, flip, shells: shells.length, inverted: inverted.length, cavities: cavities.length, volume, clean: C, ok: nt >= 4 && Number.isFinite(volume) && volume > 0 && open === 0 && nonman === 0 && flip === 0 };
 }
 // 2D check that outline loops never cross themselves or each other (the extruded solid then has no self-intersections)
 function loopsIntersect(loops) {
@@ -3237,7 +3264,7 @@ async function chatHandle(text) {
   if (/\b(variants?|options?|alternatives?|versions?|ideas?|show me \d|give me \d)\b/.test(t)) return chatVariants(t);
   if (/\b(how (should|do|can) i print|advice|tips?|settings?|supports?|overhangs?|infill|layer height|printable|watertight|will it fit|fit (on|my)|brim|adhesion|warp|how (much|long)|cost|price|grams?|pause|orientation)\b/.test(t) || (/\?$/.test(t) && !/\b(make|change|add|set)\b/.test(t))) return chatSay(chatAdvice(t));
   if (!S.base || /^(make|build|create|design)\b.*\b(stand|keychain|coaster|plate|sign|tag|heart|circle|square|ornament|magnet)\b/.test(t) && !/\b(it|this)\b/.test(t)) {
-    $("descText").value = text; chatSay("Building that from your description…"); go("model"); $("descBtn").click();
+    sourceChoice.value="local"; sourceChanged(); $("descText").value = text; chatSay("Building that from your description…"); go("model"); $("descBtn").click();
     for (let i = 0; i < 60 && !S.base; i++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 600));
     return chatSay(S.base ? `Built: ${fmtMm(S.dims.x)} × ${fmtMm(S.dims.y)} × ${fmtMm(S.dims.z)}. Ask me for variants or how to print it.` : esc($("descParse").textContent || "I couldn't build that. Try a shape and a size, like \"heart keychain 50 mm\"."));
   }
@@ -3954,6 +3981,9 @@ function parseSTL(buf) {
   return { tris, nat: { x: b[3] - b[0], y: b[4] - b[1], z: b[5] - b[2] } };
 }
 function stlBinary(T) {
+  if (!T.length || T.length % 9 || !T.every(Number.isFinite)) throw new UserError("Empty, incomplete or non-finite STL. Rebuild before exporting.");
+  const check = validateMesh(T,true);
+  if (!check.ok || check.degenerate || check.inverted) throw new UserError("STL blocked. Final mesh has "+check.open+" open edges, "+check.nonman+" non-manifold edges, "+check.flip+" winding errors, "+check.degenerate+" collapsed faces and "+check.inverted+" inverted shells. Repair or rebuild the part.");
   const nt = T.length / 9, buf = new ArrayBuffer(84 + nt * 50), dv = new DataView(buf), hdr = "Omni Part Maker STL - units: mm";
   for (let i = 0; i < hdr.length; i++) dv.setUint8(i, hdr.charCodeAt(i)); dv.setUint32(80, nt, true);
   let o = 84;
@@ -4154,7 +4184,7 @@ function fileNamesBase() {
 
 function meshReport() {
   const all = allTris(); if (S.meshCache && S.meshCache.src === all) return S.meshCache.v;
-  const v = validateMesh(all); v.selfX = S.spec.kind === "stl" ? null : loopsIntersect(polysLoops(S.base.polys)) + (S.featLoops ? loopsIntersect(S.featLoops) : 0);
+  const v = validateMesh(all, !!S.spec.precisionSolid); v.selfX = S.spec.kind === "stl" ? null : loopsIntersect(polysLoops(S.base.polys)) + (S.featLoops ? loopsIntersect(S.featLoops) : 0);
   const mb = triBBox(v.clean); v.model = { x: mb[3] - mb[0], y: mb[4] - mb[1], z: mb[5] - mb[2] };
   S.meshCache = { src: all, v }; return v;
 }
@@ -4163,7 +4193,7 @@ function exportChecks() {
   const tol = 0.02, dimOk = Math.abs(v.model.x - d.x) <= tol && Math.abs(v.model.y - d.y) <= tol && Math.abs(v.model.z - d.z) <= tol;
   rows.push([dimOk ? "pass" : "fail", `Model ${v.model.x.toFixed(3)} × ${v.model.y.toFixed(3)} × ${v.model.z.toFixed(3)} mm vs requested ${d.x.toFixed(3)} × ${d.y.toFixed(3)} × ${d.z.toFixed(3)} mm (tolerance ±${tol} mm). STL units: millimetres.`]);
   if (S.rot.x || S.rot.y || S.rot.z) { const wb = worldBBox(); rows.push(["info", `Rotated on the plate: footprint ${(wb[3] - wb[0]).toFixed(2)} × ${(wb[4] - wb[1]).toFixed(2)} × ${(wb[5] - wb[2]).toFixed(2)} mm.`]); }
-  const meshOk = v.ok, pf = printerFit();
+  const meshOk = v.ok && (!S.spec.precisionSolid || (v.shells === 1 && !v.inverted && !v.degenerate)), pf = printerFit();
   rows.push([pf.ok ? "pass" : "fail", `Printer: ${pf.sz.map(x => x.toFixed(1)).join(" × ")} mm part vs the ${pf.P[3]} build volume ${pf.P[0]} × ${pf.P[1]} × ${pf.P[2]} mm.` + (pf.ok ? "" : pf.rotOk ? " Rotate it 90° on the plate (Rotate Z) and it fits." : " Too big for this printer: make it smaller or pick a bigger printer profile.")]);
   rows.push([meshOk ? "pass" : "fail", `Mesh: ${v.triangles.toLocaleString()} triangles · ${v.open} open edges · ${v.nonman} non-manifold edges · ${v.flip} inconsistently oriented edges · ${v.shells} shell${v.shells === 1 ? "" : "s"}.` + (v.degenerate ? ` Removed ${v.degenerate} zero-area triangle${v.degenerate === 1 ? "" : "s"} (safe repair).` : "") + (v.inverted ? ` Flipped ${v.inverted} inside-out shell${v.inverted === 1 ? "" : "s"} (safe repair).` : "") + (v.cavities ? ` ${v.cavities} sealed pocket${v.cavities === 1 ? "" : "s"} inside (kept as an empty space).` : "")]);
   if (S.base.pocket) rows.push(["info", `Hidden NFC pocket: pause at ${S.base.pocket.pauseZ.toFixed(2)} mm (layer ${S.base.pocket.pauseLayer} at ${S.base.pocket.layer} mm layers) to insert the chip.`]);
@@ -4191,6 +4221,11 @@ const MODEL_KINDS = ["stl", "stand", "all", "3mf", "obj", "glb", "fbx", "usdz", 
 function exportGate(kind, st) {
   if (!MODEL_KINDS.includes(kind)) return { tag: "" };
   const chk = exportChecks(), a = approvalStatus(), why = [];
+  if (S.spec.precisionSolid && (chk.v.shells !== 1 || chk.v.degenerate || chk.v.inverted || !chk.v.ok)) { st.className="status err"; st.textContent="Precision STL needs one closed, correctly oriented solid. Undo the last change or rebuild."; return null; }
+  if (S.spec.recipe && S.spec.recipe.requirements?.length) {
+    const failed=complianceScore().items.filter(i=>i.source==="requirement" && !i.pass);
+    if (failed.length) why.push("recipe checks failed: "+failed.map(i=>i.label+" ("+i.measured+")").join(", "));
+  }
   if (!chk.ok) why.push("export checks failed (" + chk.rows.filter(r => r[0] === "fail").map(r => r[1].replace(/<[^>]+>/g, "").split(/[.:]/)[0]).join("; ") + ")");
   if (a.state === "none") why.push("the design isn't approved yet (Preview ▸ Make review sheet ▸ Approve)");
   if (a.state === "stale") why.push("the design changed since you approved it: " + a.changes.join("; "));
@@ -5228,6 +5263,141 @@ function resetDesignStyle() {
   for (const id of ["bgFill"]) { const el = $(id); if (!el) continue; const d = [...el.options].find(o => o.defaultSelected); el.value = d ? d.value : el.options[0] && el.options[0].value; }
   const g = $("grad"); if (g) g.checked = g.defaultChecked;
 }
+// Deterministic solid prompts. Consume the entire request or explain what was missed.
+function solidPlan(raw) {
+  const fail = msg => { throw new Error(msg); };
+  let t = raw.toLowerCase().trim().replace(/[×]/g,"x").replace(/["″]/g," in ")
+    .replace(/(\d)\s*by\s*(?=\d)/g,"$1 x ").replace(/[.,]$/,"")
+    .replace(/\b(?:please|make|create|build|generate|me|an?|the|stl|for|with|and|of)\b/g," ").replace(/,(?=\d)/g," INVALID ").replace(/[,;:]/g," ").replace(/\s+/g," ").trim();
+  const body = t.match(/\b(?:(?:open(?: top)? |rectangular )?tray|open(?: top)? box|solid box|(?:rectangular |solid )?(?:block|plate)|rectangle|cylinder|disc|disk|washer|tube|spacer)\b/);
+  if (!body) fail("Specify a block, plate, tray, open box, cylinder, disc, washer, tube or spacer.");
+  const kind = body[0], round = /cylinder|disc|disk|washer|tube|spacer/.test(kind), tray = /tray|open.*box/.test(kind);
+  t = t.replace(kind," ").replace(/\binner diameter\b/g,"id").replace(/\bouter diameter\b/g,"od");
+  const dims = {}, unit = '(?:mm|cm|inches|inch|in)', num = '(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)';
+  const measure = '('+num+')\\s*('+unit+')?';
+  function put(k,n,u) {
+    const v = +n * (u === "cm" ? 10 : u && u.startsWith("in") ? 25.4 : 1);
+    if (!(v >= 0.2 && v <= 2000)) fail("Use positive measurements from 0.2 to 2000 mm.");
+    if (dims[k] != null) fail("Give just one value for " + k + ".");
+    dims[k] = +v.toFixed(6);
+  }
+  t = t.replace(/(mm|cm|inches|inch|in)\s+by\s+/g,"$1 x ");
+  const group = new RegExp(measure+"\\s*x\\s*"+measure+(round ? "" : "(?:\\s*x\\s*"+measure+")?"));
+  t = t.replace(group, (...m) => {
+    const third = !round && m[5] != null, u = third ? m[6] : m[4];
+    if (!u && m[2] && (!m[4] || third)) fail("Put the shared unit after the last dimension.");
+    put("x",m[1],m[2] || u); put(round ? "z" : "y",m[3],m[4] || u);
+    if (third) put("z",m[5],u);
+    return " ";
+  });
+  const terms = {
+    bore:"(?:inner diameter|id|bore|(?:(?:centered|center|central|centred|centre) )?(?:through[ -])?hole(?: diameter)?)",
+    wall:"walls?(?: thickness)?", floor:"(?:floor|bottom|base)(?: thickness)?",
+    x:round ? "(?:outer diameter|od|diameter|dia)" : "(?:width|wide|long|length)",
+    y:"(?:deep|depth)", z:"(?:tall|high|height|thick|thickness)"
+  };
+  // Read each labelled quantity in order, allowing both “wall 2 mm” and “2 mm walls”.
+  t = t.replace(/\s+/g," ").trim();
+  while (t) {
+    let found = false;
+    for (const [k,word] of Object.entries(terms)) {
+      const before = t.match(new RegExp("^"+word+"\\b\\s*"+measure+"(?=\\s|$)"));
+      const m = before || t.match(new RegExp("^"+measure+"\\s*"+word+"\\b"));
+      if (!m) continue;
+      put(k,m[1],m[2]); t = t.slice(m[0].length).trim(); found = true; break;
+    }
+    if (!found) fail("Couldn’t verify “"+t.slice(0,60)+"”. Use an example below or a custom recipe.");
+  }
+  const {x,z,bore,wall,floor} = dims, y = round ? x : dims.y;
+  if (round && dims.y) fail("Use diameter × height for round parts.");
+  if (!x || !y || !z) fail(round ? "Give diameter × height, e.g. 40 x 8 mm." : "Give width × depth × height, e.g. 80 x 50 x 4 mm.");
+  if (tray && (!wall || !floor || bore)) fail("Open trays need wall and floor thickness, e.g. 2 mm walls, 3 mm floor. Holes require a custom recipe.");
+  if (!tray && (wall || floor)) fail("Wall and floor sizes apply to trays. For tubes specify the inner diameter.");
+  if (/washer|tube|spacer/.test(kind) && !bore) fail("Specify an inner diameter, e.g. 6 mm bore.");
+  if (tray && (2*wall >= Math.min(x,y) || floor >= z)) fail("The walls or floor leave no open pocket.");
+  if (bore && bore >= Math.min(x,y)) fail("The center hole must fit inside the part.");
+  const thin = Math.min(z, tray ? Math.min(wall,floor) : bore ? (Math.min(x,y)-bore)/2 : Math.min(x,y));
+  if (thin < 0.19999) fail("Less than 0.2 mm of material remains. Reduce the hole.");
+  const summary = (tray ? "Open tray" : round ? "Cylinder" : "Rectangular block")+" · "+[x,y,z].join(" × ")+" mm"+
+    (tray ? " · walls "+wall+" mm · floor "+floor+" mm" : bore ? " · centered through hole Ø"+bore+" mm" : " · solid")+
+    (thin < 0.8 ? " · thin section under 0.8 mm, check your slicer" : "");
+  return {kind,round,tray,x,y,z,bore,wall,floor,summary};
+}
+
+// Stitch matched CCW loops. Shared vertices keep the rim, floor and sides watertight.
+function solidSTL(plan) {
+  const {x,y,z,round,tray,bore,wall,floor} = plan, a=x/2, b=y/2, T=[];
+  const rect = w => [[w,w],[x-w,w],[x-w,y-w],[w,y-w]];
+  let outer = rect(0), inner = tray ? rect(wall) : null;
+  if (round || bore) {
+    // Include the four cardinal extrema and every rectangle corner in the angular sweep.
+    const n = 4*Math.ceil(Math.max(32,Math.PI*Math.sqrt((round ? x : bore)/0.04)/4));
+    const angles = Array.from({length:n},(_,i)=>2*Math.PI*i/n);
+    if (!round) {
+      const q = Math.atan2(b,a);
+      for (const angle of [q,Math.PI-q,Math.PI+q,2*Math.PI-q]) {
+        const j = Math.round(angle*n/(2*Math.PI));
+        if (j%(n/4) && Math.abs(angles[j]-angle)<0.01) angles[j]=angle;
+        else angles.push(angle);
+      }
+      angles.sort((u,v)=>u-v);
+    }
+    function loop(r) {
+      return angles.map(t=>{
+        const c=Math.cos(t), s=Math.sin(t), d=r || Math.min(a/Math.abs(c),b/Math.abs(s));
+        return [a+c*d,b+s*d].map(v=>+v.toFixed(9));
+      });
+    }
+    outer=loop(round ? a : 0);
+    if (bore) inner=loop(bore/2);
+  }
+  function band(A,h,B,k) {
+    A.forEach((p,i)=>{
+      const j=(i+1)%A.length;
+      T.push(...p,h,...A[j],h,...B[j],k, ...p,h,...B[j],k,...B[i],k);
+    });
+  }
+  function cap(A,h,up) {
+    A.forEach((p,i)=>{ const q=A[(i+1)%A.length]; T.push(a,b,h,...(up?p:q),h,...(up?q:p),h); });
+  }
+  band(outer,0,outer,z);
+  if (!bore) cap(outer,0,false);
+  if (inner) {
+    band(outer,z,inner,z);
+    band(inner,z,inner,floor || 0);
+    if (tray) cap(inner,floor,true); else band(inner,0,outer,0);
+  } else cap(outer,z,true);
+  const st = parseSTL(stlBinary(new Float32Array(T)).buffer);
+  const v = validateMesh(st.tris,true);
+  const expected = (round ? Math.PI*a*b : x*y)*z - (tray ? (x-2*wall)*(y-2*wall)*(z-floor) : bore ? Math.PI*bore*bore*z/4 : 0);
+  if (!v.ok || v.shells!==1 || v.inverted || v.degenerate || Math.abs(v.volume-expected)>expected*0.001 ||
+      [x,y,z].some((d,i)=>Math.abs(d-st.nat["xyz"[i]])>0.001))
+    throw new Error("STL failed its closed-solid, size or volume check. Try larger features.");
+  return {...st,name:plan.kind};
+}
+function wantsSolid(v) {
+  return $("solidMode").checked || (/^(?:(?:please|make|create|build|a|an|solid|rectangular)\s+)*(plate|disc|disk|rectangle)\b/i.test(v) && /\d\s*(?:mm|cm|in)?\s*[x×]\s*[\d.]+\s*(?:mm|cm|in)?\s*[x×]/i.test(v) && !/\b(?:nfc|keychain|tag|ornament|stand|sign|text|rounded|lip|rim|coaster)\b/i.test(v)) || /\b(?:tray|box|block|cylinder|washer|tube|spacer|bore)\b|(?:center(?:ed)?|central|centre) (?:through )?hole\b/i.test(v);
+}
+function previewSolid(v,el,build) {
+  try {
+    const plan=solidPlan(v);
+    if (S.refs.length) throw new Error("Remove attached images for a dimension-only precision STL.");
+    const P=PRINTERS[$("printer").value];
+    if ([plan.x,plan.y,plan.z].some((d,i)=>d>P[i])) throw new Error(plan.summary+" exceeds the selected build volume. Check the printer and orientation.");
+    el.className="status"; el.textContent=plan.summary;
+    if (!build) return;
+    const st=solidSTL(plan);
+    resetDesignStyle(); S.stl=st; S.draft=false; S.artImg=null; S.design=null; S.snap=null;
+    $("ltText").value=""; setMode("contain"); $("pRot").value=0;
+    startModel({kind:"stl",product:"custom",descName:plan.kind,request:v,understood:plan.summary,precisionSolid:true},
+      {x:plan.x,y:plan.y,z:plan.z},true,"x");
+    S.surfSel="auto";
+  } catch (e) { el.className="status err"; el.textContent=e.message; $("solidHelp").open=true; }
+}
+$("solidMode").onchange=()=>{ $("solidHelp").open=$("solidMode").checked; $("descText").dispatchEvent(new Event("input")); };
+for (const btn of $("solidHelp").querySelectorAll("button")) btn.onclick=()=>{
+  $("solidMode").checked=true; $("descText").value=btn.textContent; $("descText").dispatchEvent(new Event("input")); $("descText").focus();
+};
 function parseDescription(raw) {
   const t = " " + raw.toLowerCase().replace(/[“”]/g, '"').replace(/[’]/g, "'") + " ", P = { notes: [] }, has = re => re.test(t);
   const q = raw.match(/["“]([^"”]+)["”]/); if (q) P.text = q[1].trim();
@@ -5236,11 +5406,21 @@ function parseDescription(raw) {
   P.nfc = has(/\b(nfc|tap|chip|contactless)\b/); P.nfcMid = has(/\b(nfc|chip)\b[^.]*\bmiddle of the (thickness|depth)\b/); P.nfcWide = has(/\b(nfc|chip)\b[^.]*\bwidest\b/); const nd = t.match(/(\d+(?:\.\d+)?)\s*mm\s*(?:nfc|chip|tag|pocket)/); if (nd) P.nfcD = +nd[1];
   P.ringIn = has(/\b(hole inside|inside hole|no tab|without (a )?tab|hole in the (shape|circle|ornament|part|body))\b/);
   P.ring = P.ringIn || ["keychain", "bagtag", "ornament", "hanging"].includes(P.product) || has(/\b(key ?ring|ring hole|hole for)\b/) || /\bwith (a )?hole\b/.test(t); if (has(/\bno hole\b/)) P.ring = false;
+  const hd=t.match(/(\d+(?:\.\d+)?)\s*(mm|cm|inch(?:es)?|in|")\s*(?:diameter\s+)?(?:ring\s+)?hole\b/);
+  if (hd) { P.holeD=+hd[1]*(hd[2]==="mm"?1:hd[2]==="cm"?10:25.4); P.ring=true; }
+  if (/\b(?:without|no)\s+(?:a\s+|any\s+)?(?:keychain\s+|ring\s+)?(?:hole|loop)\b/.test(t)) P.ring=false;
+  if (/\b(?:no|without)\s+(?:an?\s+)?nfc\b/.test(t)) P.nfc=false;
   P.lip = P.product === "coaster" || has(/\b(lip|raised edge|raised rim|rim)\b/); if (has(/\bno (lip|rim|raised edge)\b/)) P.lip = false;
   const ang = t.match(/(\d+(?:\.\d+)?)\s*(?:°|deg|degree)/); if (ang) P.angle = +ang[1];
   const U = u => /^(cm)/.test(u) ? 10 : /^(in|inch|inches|")/.test(u) ? 25.4 : 1, num = "(\\d+(?:\\.\\d+)?)", unit = "\\s*(mm|cm|in(?:ch(?:es)?)?\\b|\")";
   const th = t.match(new RegExp(num + unit + "\\s*(?:thick|thickness|deep(?!\\s+(base|stand|foot))|tall base)")); if (th) P.z = +th[1] * U(th[2]);
-  const two = t.match(new RegExp(num + "\\s*(?:mm|cm|in|\")?\\s*[x×by]+\\s*" + num + unit)); if (two) { const k = U(two[3]); P.x = +two[1] * k; P.y = +two[2] * k; }
+  const series = t.match(/(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in|")?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in|")?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in|")?/);
+  if (series) {
+    P.x=+series[1]*U(series[2]||series[6]||"mm"); P.y=+series[3]*U(series[4]||series[6]||"mm"); P.z=+series[5]*U(series[6]||"mm");
+    if (Math.min(P.x,P.y,P.z)<=0) P.notes.push("Dimensions must be positive.");
+  }
+  const two = series || t.match(/(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in|")?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in|")/);
+  if (two && !series) { P.x=+two[1]*U(two[2]||two[4]); P.y=+two[3]*U(two[4]); }
   if (!two) {
     const re = new RegExp(num + unit + "\\s*(wide|width|across|diameter|dia\\b|tall|high|height|long)?", "g"); let m;
     while ((m = re.exec(t))) { const v = +m[1] * U(m[2]), after = t.slice(m.index + m[0].length, m.index + m[0].length + 14), before = t.slice(Math.max(0, m.index - 24), m.index); if (/^\s*(nfc|chip|tag|pocket|thick|deep|raised|border|band|outline|margin|lip|hole)/.test(after) || /(raised|letters|lettering|text|outline|border|band|edge|lip|rim|hole|base|foot|slot|by|move \w+ \w+)\s*$/.test(before) || (th && m.index === th.index)) continue;
@@ -5260,7 +5440,7 @@ function planFromDescription(P) {
   if (x == null && y == null) { const L = P.size || def; if (ratio <= 1) { x = L; y = L * ratio; } else { y = L; x = L / ratio; } if (P.product === "coaster" && !P.size && shape === "oval") { x = 99.98; y = 99.99; } }
   else if (x == null) x = y / ratio; else if (y == null) y = x * ratio;
   const z = P.z || { stand: 4, keychain: 4, coaster: 6, plate: 4, hanging: 4, bagtag: 3.5, ornament: 3, magnet: 3, nameplate: 4 }[P.product];
-  const spec = { kind: "shape", shape, radius: shape === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: P.ring ? (P.ringIn ? "top-in" : "top") : "none", holeD: 4, ringDx: 0, ringDy: 0, lip: !!P.lip, lipH: 2, lipW: 3, product: P.product === "coaster" ? "coaster" : "custom" };
+  const spec = { kind: "shape", shape, radius: shape === "rect" ? 0 : 6, margin: 2, fillHoles: true, ring: P.ring ? (P.ringIn ? "top-in" : "top") : "none", holeD: P.holeD || 4, ringDx: 0, ringDy: 0, lip: !!P.lip, lipH: 2, lipW: 3, product: P.product === "coaster" ? "coaster" : "custom" };
   if (P.nfc) spec.nfc = { on: true, d: P.nfcD || 26, h: 1.2, cover: 1.6, layer: 0.2, dx: 0, dy: 0, pos: P.nfcWide ? "auto" : "center", zmode: P.nfcMid ? "middle" : "top" };
   if (P.product === "stand") spec.stand = { on: true, angle: P.angle != null ? P.angle : 10, d: 40, h: 14, w: 0, slot: 9, clear: 0.35 };
   return { spec, dims: { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) }, lock: ["oval", "heart", "hexagon", "star", "tree"].includes(shape) };
@@ -5269,13 +5449,15 @@ function describeSummary(P, plan) {
   const sp = plan.spec, d = plan.dims, bits = [];
   if (S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand") bits.push(`${P.product} shaped like your image`); else bits.push({ heart: "heart", oval: "circle", hexagon: "hexagon", star: "star", tree: "Christmas tree", rect: P.shape === "square" ? "square" : "rectangle", rounded: "rounded rectangle" }[sp.shape] + " " + { stand: "stand (part + base)", keychain: "keychain", coaster: "coaster", plate: "plate", hanging: "hanging sign", bagtag: "bag tag", ornament: "ornament", magnet: "magnet", nameplate: "name plate" }[P.product]);
   const imgOutline = S.refs && S.refs.length && !P.shape && P.product !== "coaster" && P.product !== "stand";
-  bits.push((imgOutline ? (P.y && !P.x ? `${n1(P.y)} mm tall (width follows your image)` : P.x && !P.y ? `${n1(P.x)} mm wide (height follows your image)` : `${n1(Math.max(d.x, d.y))} mm across (height follows your image)`) + ` × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring === "none" ? "" : ringInside(sp) ? " + hole inside (no tab)" : " + key ring tab") + (standStem(sp) ? " + stem for the slot" : ""));
+  bits.push((imgOutline ? (P.y && !P.x ? `${n1(P.y)} mm tall (width follows your image)` : P.x && !P.y ? `${n1(P.x)} mm wide (height follows your image)` : `${n1(Math.max(d.x, d.y))} mm across (height follows your image)`) + ` × ${n1(d.z)} mm thick` : `${n1(d.x)} × ${n1(d.y)} × ${n1(d.z)} mm`) + (sp.ring === "none" ? "" : ringInside(sp) ? " + hole inside (no tab)" : " + key ring tab") + (P.holeD && P.ring ? " Ø"+P.holeD+" mm" : "") + (standStem(sp) ? " + stem for the slot" : ""));
   if (sp.nfc) bits.push(`hidden ${sp.nfc.d} mm NFC pocket`); if (sp.lip) bits.push("2 mm raised edge"); if (sp.stand) bits.push(`base leaning back ${sp.stand.angle}°`);
   if (P.color) bits.push(P.color[0].toLowerCase() + " filament"); if (P.text) bits.push(`text "${P.text}"`);
   return bits;
 }
 $("descText").addEventListener("input", () => {
   const v = $("descText").value.trim(), el = $("descParse"); if (!v) { el.className = "status"; el.textContent = ""; return; }
+  if (sourceChoice.value!=="local") return;
+  if (wantsSolid(v)) return previewSolid(v,el,false);
   const P = parseDescription(v), plan = planFromDescription(P); el.className = "status";
   if (P.notes.length) { el.className = "status err"; el.textContent = P.notes.join(" ") + " Try Import STL for a model made elsewhere, or AI assist."; return; }
   const styl = parseChanges(v).filter(a => a.order >= 6 && !/^text "/.test(a.label) && !/filament$/.test(a.label)).map(a => a.label);
@@ -5283,7 +5465,9 @@ $("descText").addEventListener("input", () => {
 });
 $("descBtn").onclick = async () => {
   const v = $("descText").value.trim(); if (!v) { $("descParse").textContent = "Describe the part first, e.g. heart shape NFC payment stand, 100 mm."; return; }
+  if (wantsSolid(v)) return previewSolid(v,$("descParse"),true);
   const P = parseDescription(v), plan = planFromDescription(P);
+  if (P.notes.length) { $("descParse").className="status err"; $("descParse").textContent=P.notes.join(" "); return; }
   resetDesignStyle();
   const ref = S.refs[0] || null; S.design = null; S.snap = null; S.artImg = null; $("ltText").value = P.text || ""; if (P.text) $("ltPos").value = ref ? "bottom" : "middle";
   if (ref) {
@@ -5879,6 +6063,7 @@ function rxValidate(R) { // structural checks before building, with plain messag
   const errs = [];
   if (!R || typeof R !== "object") return ["The recipe isn't a JSON object."];
   if (!Array.isArray(R.params)) errs.push("params must be a list."); if (!Array.isArray(R.features) || !R.features.length) errs.push("features must be a non-empty list.");
+  if (errs.length) return errs;
   const ids = new Set(); for (const p of R.params || []) { if (!/^[A-Za-z_]\w*$/.test(p.id || "")) errs.push(`Parameter id "${p.id}" must be a simple name.`); if (ids.has(p.id)) errs.push(`Parameter "${p.id}" appears twice.`); ids.add(p.id); if (p.expr == null && typeof p.value !== "number") errs.push(`Parameter "${p.id}" needs a number value or an expr.`); }
   const fids = new Set(); for (const f of R.features || []) { if (!f.id) errs.push("Every feature needs an id."); if (fids.has(f.id)) errs.push(`Feature "${f.id}" appears twice.`); fids.add(f.id); if (!f.shape || !f.shape.type) errs.push(`Feature "${f.id}" needs a shape with a type.`); }
   return errs;
@@ -6035,12 +6220,12 @@ function rxToStl(out, R) {
 }
 function rxDefectText(out) { return out.badEdges ? ` ⚠ ${out.badEdges} edges near (${out.badAt.join(", ")}) mm are shared by more or fewer than two faces: two features touch exactly there. Make them overlap by about 0.2 mm.` : ""; }
 function rxClone(R) { return JSON.parse(JSON.stringify(R)); }
-async function startRecipe(R, st) {
+async function startRecipe(R, st, prepared) {
   st = st || $("rcStatus"); showRecipeExtras(null); const errs = rxValidate(R);
   if (errs.length) { st.className = "status err"; st.textContent = "This recipe can't be built: " + errs.join(" "); return false; }
   st.className = "status"; st.textContent = "Building from the recipe…";
   try {
-    R = rxClone(R); const out = await buildRecipe(R), stl = rxToStl(out, R);
+    R = rxClone(R); const out = prepared || await buildRecipe(R), stl = rxToStl(out, R);
     if (R.printer && PRINTERS[R.printer]) setProfile(R.printer, true);
     S.stl = stl; S.draft = false; S.artImg = null; S.design = null; $("ltText").value = ""; S.snap = null; setMode("contain"); $("pRot").value = 0;
     S.rxOut = out;
@@ -6423,6 +6608,87 @@ $("aiRecipeBtn").onclick = aiRecipe; $("rcAiBtn").onclick = aiRecipeChange;
 try { const m = localStorage.getItem("omni-mode"); if (m && MODES[m]) $("aiMode").value = m; } catch (e) {}
 $("aiMode").addEventListener("input", () => { try { localStorage.setItem("omni-mode", $("aiMode").value); } catch (e) {} $("aiModeNote").textContent = MODES[designMode()]; });
 $("aiModeNote").textContent = MODES[designMode()];
+
+const sourceChoice=$("stlSource");
+function sourceChanged() {
+  const key=sourceChoice.value, local=key==="local";
+  $("localPanel").classList.toggle("hidden",!local);
+  $("providerPanel").classList.toggle("hidden",local);
+  $("descParse").classList.toggle("hidden",!local);
+  $("sourceWhy").textContent=local ? "Choose Omni for standard shapes or parts with known dimensions. No AI account needed." :
+    key==="ChatGPT" ? "Choose ChatGPT to explore a design and refine dimensions in conversation. Ask for alternatives before committing to a fit." :
+    "Choose Claude to walk through a detailed brief, such as a box, lid and insert. Ask for a checklist of constraints before modeling.";
+  $("openProvider").href=key==="ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/new";
+  $("openProvider").textContent="2 · Open "+key+" ↗";
+  $("descText").placeholder=local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
+  clearBrief();
+  if (local && $("descText").value) $("descText").dispatchEvent(new Event("input"));
+}
+function clearBrief() {
+  $("briefFallback").classList.add("hidden"); $("briefFallback").value="";
+  $("replyStatus").textContent="";
+}
+sourceChoice.onchange=sourceChanged;
+$("descText").addEventListener("input",clearBrief);
+$("copyBrief").onclick=async()=>{
+  const req=$("descText").value.trim(), st=$("replyStatus"), out=$("briefFallback");
+  st.className="status err";
+  if (!req || req.length>4000) { st.textContent="Enter a description between 1 and 4,000 characters."; return; }
+  const strategy=sourceChoice.value==="ChatGPT" ? "Identify missing fit dimensions before choosing a design." : "Cross-check each constraint against the feature list, including interfaces between pieces.";
+  out.value=recipePrompt(req,S.refs.length).replace("nothing thinner than 3 mm","walls at least 0.8 mm thick").replace(/ The only exception is a key ring hole[^.]*\./,"")+($("multiSolid").checked ? "\nSeparate pieces requested. Place them side by side with 10 mm gaps." : "\nReturn one connected solid.")+"\n"+strategy+" Use units mm and printer "+$("printer").value+". Include numeric size checks for x, y and z of the complete layout, and probe checks for functional cuts. Do not invent critical dimensions. If anything essential is missing, ask me first, then return only the final JSON after clarification.";
+  try { await navigator.clipboard.writeText(out.value); st.className="status ok"; st.textContent="Copied. Open "+sourceChoice.value+" and paste the instructions."; }
+  catch { out.classList.remove("hidden"); out.select(); st.textContent="Select and copy the instructions above manually."; }
+};
+function compareBriefSize(req,sizes,multi) {
+  if (multi) return;
+  let plan;
+  try { plan=solidPlan(req); } catch {}
+  const triple=req.match(/(?:\d+(?:\.\d+)?\s*(?:mm|cm|inches|inch|in|")?\s*(?:×|x|by)\s*){2}\d+(?:\.\d+)?\s*(?:mm|cm|inches|inch|in|")?/gi);
+  if (!plan && triple?.length===1 && (/\boverall\b/i.test(req) || !/\b(?:pocket|slot|recess|cutout|hole|insert|notch|cavity|inside|internal|inner)\b/i.test(req))) {
+    try { plan=solidPlan("block "+triple[0]); } catch {}
+  }
+  if (plan && [plan.x,plan.y,plan.z].some((n,i)=>Math.abs(n-sizes[i])>0.02))
+    throw new Error("The reply differs from your prompt. Requested "+[plan.x,plan.y,plan.z].join(" × ")+" mm, measured "+sizes.map(n=>n.toFixed(3)).join(" × ")+" mm. Ask for a corrected recipe.");
+}
+function readSolidReply(txt) {
+  if (!txt.trim() || txt.length>150000) throw new Error("Paste one recipe JSON reply (up to 150,000 characters).");
+  const d=parseReplyJson(txt), R=unwrapRecipe(d);
+  const issues=rxValidate(R);
+  if (issues.length) throw new Error(issues.join(" "));
+  if (R.units && R.units!=="mm") throw new Error("Ask for a recipe in millimetres.");
+  if (aiList(d.conflicts).length) throw new Error("Resolve these conflicts in chat first: "+aiList(d.conflicts).join(" · "));
+  if (!Array.isArray(R.requirements) || !["x","y","z"].every(axis=>R.requirements.some(q=>q.check==="size" && q.axis===axis && Number.isFinite(q.value) && q.value>0)))
+    throw new Error("Ask for numeric size checks on all three axes of the complete part or layout.");
+  return {d,R};
+}
+$("reviewRecipe").onclick=async()=>{
+  const st=$("replyStatus"), req=$("descText").value.trim(), btn=$("reviewRecipe");
+  btn.disabled=true; st.className="status"; st.textContent="Checking the recipe and building the solid…";
+  try {
+    if (!req) throw new Error("Enter your original description first.");
+    const {d,R}=readSolidReply($("recipeReply").value);
+    R.printer=$("printer").value; R.brief=req;
+    const out=await buildRecipe(R), v=validateMesh(out.tris,true), bb=triBBox(out.tris);
+    if (out.badEdges || !v.ok || v.inverted || v.degenerate) throw new Error("Ask for corrected geometry. "+(rxDefectText(out)||"The mesh contains invalid faces or winding."));
+    const multi=$("multiSolid").checked;
+    if (!multi && v.shells-v.cavities!==1) throw new Error("The recipe has separate pieces. Ask for a fused solid, or confirm that you requested multiple pieces.");
+    const sizes=[0,1,2].map(i=>bb[i+3]-bb[i]);
+    compareBriefSize(req,sizes,multi);
+    if (sizes.some((s,i)=>s>PRINTERS[R.printer][i]+0.001)) throw new Error("The layout exceeds your selected printer volume.");
+    for (const q of R.requirements.filter(q=>q.check==="size")) {
+      const m=sizes[["x","y","z"].indexOf(q.axis)];
+      if (!Number.isFinite(m) || !Number.isFinite(q.value) || Math.abs(m-q.value)>0.05)
+        throw new Error("Size mismatch on "+q.axis+". Measured "+m+" mm, expected "+q.value+" mm. Ask for a corrected recipe.");
+    }
+    if (req!==$("descText").value.trim() || R.printer!==$("printer").value) throw new Error("Settings changed. Check the reply again.");
+    if (await startRecipe(R,st,out)) {
+      S.spec.aiNotes={assumptions:aiList(d.assumptions),conflicts:[],mode:designMode()};
+      showRecipeExtras(d);
+    }
+  } catch (e) { st.className="status err"; st.textContent=e instanceof SyntaxError ? "Paste the complete JSON response. Ask your AI to fix any JSON syntax errors." : e.message; }
+  finally { btn.disabled=false; }
+};
+sourceChanged();
 
 // capabilities
 if (window.claude && claude.use) claude.use("downloads").then(d => { dlApi = d; }).catch(() => {});
