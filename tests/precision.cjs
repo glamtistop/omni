@@ -50,4 +50,36 @@ for(const [name,url] of [["ChatGPT","https://chatgpt.com/"],["Claude","https://c
   assert(copied.includes($("descText").value)&&copied.includes("numeric size checks"));
 }
 console.log("Provider controls passed");
+const choose=(t,d,m=false)=>ctx.routePart(t,d,m,ctx.PRINTERS.x1);
+assert(choose("Tray with 2 mm walls and a 3 mm floor",[120,80,20]).local);
+assert(choose("Washer with 5 mm bore",[20,20,4]).local);
+assert.throws(()=>choose("block 10 x 20 x 5 mm",[12,20,5]));
+assert.throws(()=>choose("plate",[300,20,5]));
+assert.throws(()=>choose("tray wall 4 floor 2",[5,5,8]));
+assert.equal(choose("phone holder with a slot").model,"claude-sonnet-4-6");
+assert.equal(choose("flower shaped backing").model,"gpt-5.5");
+assert(choose("box",null,true).multi);
+assert.throws(()=>ctx.autoResult({message:{content:'{"question":"What diameter?"}'}}),/diameter/);
+let built=0, calls=0, signed=false, blocked=false;
+const sdk={auth:{isSignedIn:()=>signed,signIn:async()=>{if(!blocked)signed=true}},ai:{chat:async(prompt,opts)=>{
+  calls++;assert(prompt.includes($("autoX").value+" x 50 x 4 mm"));assert.equal(opts.model,"gpt-5.5");
+  return {message:{content:JSON.stringify({recipe:{...recipe,requirements:recipe.requirements.map((r,i)=>({...r,value:[80,50,4][i]}))}})}};
+}}};
+Object.assign(ctx,{window:{puter:sdk},clearTimeout,setTimeout,buildRecipe:async()=>({tris:ctx.solidSTL(ctx.solidPlan("block 80x50x4")).tris}),startRecipe:async()=>{built++;return true},designMode:()=>"strict",showRecipeExtras:()=>{}});
+ctx.S.step="model";ctx.S.spec={};
+$("stlSource").value="auto";$("descText").value="flower shaped backing";
+$("cloudOK").checked=true;$("autoUnits").value="mm";
+for(const [id,v] of Object.entries({autoX:80,autoY:50,autoZ:4}))$(id).value=String(v);
+$("stlSource").onchange();
+blocked=true;
+await $("autoBuild").onclick();assert.equal(calls,0);assert.equal(built,0);
+blocked=false;
+await $("autoBuild").onclick();assert.equal(calls,1);assert.equal(built,1,$("autoStatus").textContent);
+$("autoX").value="81";
+await $("autoBuild").onclick();assert.equal(built,1);assert.match($("autoStatus").textContent,/Requested 81/);
+$("autoX").value="80";
+const pending=$("autoBuild").onclick();$("autoCancel").onclick();await pending;assert.equal(built,1);
+const late=$("autoBuild").onclick();$("autoZ").value="6";await late;assert.equal(built,1);
+$("cloudOK").checked=false;await $("autoBuild").onclick();assert.equal(calls,4);
+console.log("Auto routing, simulated sign-in, build, stale results, cancellation and cloud opt-in passed");
 })().catch(e=>{console.error(e);process.exitCode=1});
