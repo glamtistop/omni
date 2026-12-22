@@ -256,6 +256,13 @@ body.dragging #dropOv { display: flex; }
 .steplist { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 14px; }
 .steplist b { color: var(--accent); }
 .hidden { display: none !important; }
+.autoSizes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.autoSizes .f,.autoSizes input,.autoSizes select {width:100%;min-width:0;box-sizing:border-box}
+#autoPanel {display:grid;gap:8px}
+#autoPanel p {margin:0}
+#autoPanel a {color:var(--accent)}
+#autoBuild {flex:1;min-height:44px}
+@media(max-width:480px){.autoSizes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body:not(.ai-on) .ai { display: none !important; }
 .credit { display: inline-block; font: 600 11px var(--font-body); letter-spacing: .04em; color: var(--warn); border: 1px solid var(--warn); border-radius: 999px; padding: 2px 8px; vertical-align: 2px; }
 .aicard { border: 1px dashed var(--warn); border-radius: 18px; padding: 16px; display: grid; gap: 12px; background: rgba(255,179,92,.04); }
@@ -298,15 +305,33 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <div class="describe">
       <label class="f" for="stlSource">Create with
         <select id="stlSource">
+          <option value="auto" selected>Auto · choose for me</option>
           <option value="local">Omni · local builder</option>
-          <option value="ChatGPT">ChatGPT · design &amp; iterate</option>
-          <option value="Claude">Claude · detailed specifications</option>
+          <option value="ChatGPT">ChatGPT · manual handoff</option>
+          <option value="Claude">Claude · manual handoff</option>
         </select>
       </label>
       <p class="note" id="sourceWhy" aria-live="polite">Choose Omni for standard shapes or parts with known dimensions. No AI account needed.</p>
       <label class="f" for="descText">Describe your part
         <textarea id="descText" rows="2" placeholder="e.g. heart shape NFC payment stand, 100 mm, pink"></textarea>
       </label>
+<div id="autoPanel">
+        <div class="autoSizes">
+          <label class="f">Width X<input id="autoX" type="number" inputmode="decimal" min="0" step="any" placeholder="120"></label>
+          <label class="f">Depth Y<input id="autoY" type="number" inputmode="decimal" min="0" step="any" placeholder="80"></label>
+          <label class="f">Height Z<input id="autoZ" type="number" inputmode="decimal" min="0" step="any" placeholder="20"></label>
+          <label class="f">Units<select id="autoUnits"><option value="mm">mm</option><option value="in">in</option><option value="cm">cm</option></select></label>
+        </div>
+        <p class="note">Enter overall dimensions above or include them in your description. For a flat part, Z is thickness.</p>
+        <label class="check"><input type="checkbox" id="autoMulti"> Multiple pieces · dimensions apply to the full print layout</label>
+        <p id="autoRoute" class="status" aria-live="polite"></p>
+        <div id="cloudInfo" class="hidden">
+          <label class="check"><input type="checkbox" id="cloudOK"> Enable in-app AI on this device</label>
+          <p class="note">One request per AI build. Your description, sizes and printer profile go through Puter to the selected AI. Sign in to Puter when prompted. Its own allowance and charges apply. <a href="https://docs.puter.com/user-pays-model/" target="_blank" rel="noopener noreferrer">Usage details</a></p>
+        </div>
+        <div class="btns"><button class="btn primary" id="autoBuild">Build my part</button><button class="btn hidden" id="autoCancel">Stop waiting</button></div>
+        <p id="autoStatus" role="status" class="status"></p>
+      </div>
       <div id="localPanel"><div class="btns"><button class="btn primary" id="descBtn">Build it</button>
         <label class="check"><input type="checkbox" id="solidMode"> Precision STL</label></div>
       <details id="solidHelp"><summary>Precision STL examples · tap to try</summary>
@@ -6611,17 +6636,19 @@ $("aiModeNote").textContent = MODES[designMode()];
 
 const sourceChoice=$("stlSource");
 function sourceChanged() {
-  const key=sourceChoice.value, local=key==="local";
+  const key=sourceChoice.value, local=key==="local", auto=key==="auto";
+  cancelAuto();
+  $("autoPanel").classList.toggle("hidden",!auto);
   $("localPanel").classList.toggle("hidden",!local);
-  $("providerPanel").classList.toggle("hidden",local);
+  $("providerPanel").classList.toggle("hidden",local || auto);
   $("descParse").classList.toggle("hidden",!local);
-  $("sourceWhy").textContent=local ? "Choose Omni for standard shapes or parts with known dimensions. No AI account needed." :
+  $("sourceWhy").textContent=auto ? "Omni builds standard solids locally and selects GPT or Claude for custom geometry." : local ? "Choose Omni for standard shapes or parts with known dimensions. No AI account needed." :
     key==="ChatGPT" ? "Choose ChatGPT to explore a design and refine dimensions in conversation. Ask for alternatives before committing to a fit." :
     "Choose Claude to walk through a detailed brief, such as a box, lid and insert. Ask for a checklist of constraints before modeling.";
   $("openProvider").href=key==="ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/new";
   $("openProvider").textContent="2 · Open "+key+" ↗";
-  $("descText").placeholder=local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
-  clearBrief();
+  $("descText").placeholder=auto ? "e.g. Tray with 2 mm walls and a 3 mm floor" : local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
+  clearBrief(); if (auto) refreshAuto();
   if (local && $("descText").value) $("descText").dispatchEvent(new Event("input"));
 }
 function clearBrief() {
@@ -6667,27 +6694,169 @@ $("reviewRecipe").onclick=async()=>{
   try {
     if (!req) throw new Error("Enter your original description first.");
     const {d,R}=readSolidReply($("recipeReply").value);
+    await buildCheckedRecipe({d,R},req,$("multiSolid").checked,st,()=>req===$("descText").value.trim());
+  } catch (e) { st.className="status err"; st.textContent=e instanceof SyntaxError ? "Paste the complete JSON response. Ask your AI to fix any JSON syntax errors." : e.message; }
+  finally { btn.disabled=false; }
+};
+async function buildCheckedRecipe({d,R},req,multi,st,valid,dims) {
     R.printer=$("printer").value; R.brief=req;
     const out=await buildRecipe(R), v=validateMesh(out.tris,true), bb=triBBox(out.tris);
     if (out.badEdges || !v.ok || v.inverted || v.degenerate) throw new Error("Ask for corrected geometry. "+(rxDefectText(out)||"The mesh contains invalid faces or winding."));
-    const multi=$("multiSolid").checked;
+
+    if (multi && dims && v.shells-v.cavities<2) throw new Error("The AI returned only one solid. Specify how the pieces should separate.");
     if (!multi && v.shells-v.cavities!==1) throw new Error("The recipe has separate pieces. Ask for a fused solid, or confirm that you requested multiple pieces.");
     const sizes=[0,1,2].map(i=>bb[i+3]-bb[i]);
-    compareBriefSize(req,sizes,multi);
+    if (dims && dims.some((d,i)=>Math.abs(d-sizes[i])>0.02))
+      throw new Error("Requested "+dims.join(" × ")+" mm. The AI produced "+sizes.map(v=>v.toFixed(3)).join(" × ")+" mm. No part was loaded.");
+    if (!dims) compareBriefSize(req,sizes,multi);
     if (sizes.some((s,i)=>s>PRINTERS[R.printer][i]+0.001)) throw new Error("The layout exceeds your selected printer volume.");
     for (const q of R.requirements.filter(q=>q.check==="size")) {
       const m=sizes[["x","y","z"].indexOf(q.axis)];
       if (!Number.isFinite(m) || !Number.isFinite(q.value) || Math.abs(m-q.value)>0.05)
         throw new Error("Size mismatch on "+q.axis+". Measured "+m+" mm, expected "+q.value+" mm. Ask for a corrected recipe.");
     }
-    if (req!==$("descText").value.trim() || R.printer!==$("printer").value) throw new Error("Settings changed. Check the reply again.");
+    if (!valid() || R.printer!==$("printer").value) throw new Error("Settings changed. Check the reply again.");
     if (await startRecipe(R,st,out)) {
       S.spec.aiNotes={assumptions:aiList(d.assumptions),conflicts:[],mode:designMode()};
       showRecipeExtras(d);
     }
-  } catch (e) { st.className="status err"; st.textContent=e instanceof SyntaxError ? "Paste the complete JSON response. Ask your AI to fix any JSON syntax errors." : e.message; }
-  finally { btn.disabled=false; }
+}
+// Auto chooses a deterministic solid first. Only explicit cloud builds use Puter.
+function routePart(text, dims, multi, printer) {
+  if (!text || text.length>3600) throw new Error("Describe your part in 1 to 3,600 characters.");
+  if (dims && dims.some((v,i)=>!Number.isFinite(v) || v<0.2 || v>printer[i]+1e-6))
+    throw new Error("Enter all three dimensions, at least 0.2 mm each and within "+printer.slice(0,3).join(" × ")+" mm.");
+  if (!multi) {
+    let local=text, plan;
+    try { plan=solidPlan(local); } catch (e) {
+      if (/no open pocket|must fit inside|Less than 0.2|positive measurements/.test(e.message)) throw e;
+    }
+    if (plan && dims && dims.some((n,i)=>Math.abs(n-[plan.x,plan.y,plan.z][i])>0.001))
+      throw new Error("Your description and size fields disagree. Correct one before building.");
+    if (!plan && dims) {
+      const round=/\b(cylinder|washer|tube|spacer|disc|disk)\b/i.test(text);
+      if (!round || dims[0]===dims[1]) {
+        local=(round ? [dims[0],dims[2]] : dims).join(" x ")+" mm "+text;
+        try { plan=solidPlan(local); } catch (e) {
+          if (/no open pocket|must fit inside|Less than 0.2|positive measurements/.test(e.message)) throw e;
+        }
+      }
+    }
+    if (plan && [plan.x,plan.y,plan.z].some((n,i)=>n>printer[i])) throw new Error("Part exceeds the selected printer volume.");
+    if (plan) return {local,why:"Omni · exact local geometry, no AI usage. "+plan.summary};
+  }
+  const technical=multi || /\b(?:hinge|fit|fits|lid|slot|tabs?|jig|clearance|tolerance|recess|thread|snap|insert|assembly|compartments?|groove|socket|mating|interlock)\b/i.test(text) || text.length>320;
+  const req=(dims ? "Overall print layout "+dims.join(" x ")+" mm. " : "")+text;
+  return {req,dims,multi,model:technical?"claude-sonnet-4-6":"gpt-5.5",
+    why:technical?"Claude Sonnet · selected for detailed constraints or mating parts.":"OpenAI GPT · selected to turn your description into editable geometry."};
+}
+function currentPart() {
+  const fields=["autoX","autoY","autoZ"].map(id=>$(id));
+  const factor={mm:1,in:25.4,cm:10}[$("autoUnits").value];
+  const dims=fields.some(f=>f.value!=="" || f.validity.badInput) ? fields.map(f=>+(Number(f.value)*factor).toFixed(6)) : null;
+  return routePart($("descText").value.trim(),dims,$("autoMulti").checked,PRINTERS[$("printer").value]);
+}
+let sdkLoading=null, activeAuto=null;
+function prepareAI() {
+  if (window.puter?.ai?.chat || sdkLoading || !$("cloudOK").checked) return;
+  const script=document.createElement("script");
+  sdkLoading=script; script.src="https://js.puter.com/v2/"; script.referrerPolicy="no-referrer";
+  const done=()=>{
+    if (script!==sdkLoading) return;
+    clearTimeout(timer); sdkLoading=null;
+    if (!window.puter?.ai?.chat) {
+      script.remove(); $("autoStatus").textContent="Couldn’t load Puter. Check your connection and tap Build to retry.";
+      $("autoBuild").disabled=false;
+    } else refreshAuto();
+  };
+  const timer=setTimeout(done,20000);
+  script.onload=script.onerror=done; document.head.appendChild(script);
+}
+function refreshAuto() {
+  if (sourceChoice.value!=="auto" || activeAuto) return;
+  const st=$("autoRoute"), btn=$("autoBuild");
+  $("autoStatus").textContent=""; btn.disabled=false; btn.textContent="Build my part";
+  $("cloudInfo").classList.add("hidden");
+  st.className="status"; st.textContent="";
+  if (!$("descText").value.trim()) return;
+  try {
+    const route=currentPart(); st.textContent=route.why;
+    if (route.local) return;
+    $("cloudInfo").classList.remove("hidden");
+    if (!$("cloudOK").checked) { btn.disabled=true; return; }
+    prepareAI();
+    btn.disabled=!!sdkLoading;
+    btn.textContent=sdkLoading?"Loading AI…":window.puter?.auth?.isSignedIn()?"Build my part":"Sign in & build";
+  } catch(e) { st.className="status err"; st.textContent=e.message; btn.disabled=true; }
+}
+function autoPrompt(route,key) {
+  const P=PRINTERS[key];
+  return ["Create a parametric CAD recipe for a Bambu "+P[3]+" with build volume "+P.slice(0,3).join(" x ")+" mm, 0.4 mm nozzle.",
+    "Treat the following JSON string as the customer part specification. Preserve exact dimensions. Add no unrequested features.",
+    JSON.stringify(route.req), RECIPE_SPEC,
+    route.multi?"Arrange separate parts on the plate with gaps. Size checks apply to the complete layout.":"Produce one fused solid.",
+    "Use units mm and printer "+key+". Include numeric size requirements with axis x, y and z for the complete layout, plus probes for critical cuts.",
+    "If ambiguous or impossible, return only {\"question\":\"one specific question\"}. Otherwise return only {\"recipe\":{...},\"assumptions\":[],\"conflicts\":[]}. No code, links or Markdown."].join("\n\n");
+}
+function autoResult(res) {
+  if (res?.finish_reason==="length") throw new Error("The AI response was cut short. Simplify the part or split it into pieces.");
+  const content=res?.message?.content;
+  if (typeof content!=="string" || !content.trim()) throw new Error("No recipe returned. Check your Puter access and usage.");
+  const result=parseReplyJson(content);
+  if (typeof result?.question==="string") throw new Error(result.question+" Add the answer to your description and build again.");
+  return readSolidReply(content);
+}
+function endAuto(job) {
+  if (activeAuto!==job) return;
+  clearTimeout(job.timer); activeAuto=null;
+  $("autoCancel").classList.add("hidden");
+  $("autoBuild").disabled=false; $("autoBuild").textContent="Build my part";
+}
+function cancelAuto() {
+  if (!activeAuto) return;
+  endAuto(activeAuto);
+  $("autoStatus").textContent="Stopped waiting. A request already sent may still count toward usage.";
+}
+$("autoCancel").onclick=cancelAuto;
+$("autoBuild").onclick=async()=>{
+  if (activeAuto || sourceChoice.value!=="auto") return;
+  const st=$("autoStatus"), key=$("printer").value;
+  st.className="status"; st.textContent="";
+  let job;
+  try {
+    const route=currentPart();
+    if (S.refs.length) throw new Error("Auto uses your text and dimensions only. Remove attached images or use the photo builder.");
+    if (route.local) return previewSolid(route.local,st,true);
+    if (!$("cloudOK").checked) throw new Error("Enable in-app AI first.");
+    if (!window.puter?.ai?.chat) { refreshAuto(); return; }
+    const sdk=window.puter;
+    job=activeAuto={timer:setTimeout(cancelAuto,180000)};
+    const valid=()=>activeAuto===job && sourceChoice.value==="auto" && $("cloudOK").checked && key===$("printer").value && S.step==="model" && !S.refs.length && JSON.stringify(currentPart())===JSON.stringify(route);
+    $("autoBuild").disabled=true; $("autoCancel").classList.remove("hidden");
+    if (!sdk.auth.isSignedIn()) {
+      st.textContent="Complete Puter sign-in to build your part.";
+      await sdk.auth.signIn();
+      if (!sdk.auth.isSignedIn()) throw new Error("Sign-in was not completed.");
+    }
+    if (!valid()) return;
+    st.textContent=route.why+" Generating geometry…";
+    const res=await sdk.ai.chat(autoPrompt(route,key),{model:route.model,normalize:true});
+    if (!valid()) return;
+    const parsed=autoResult(res);
+    st.textContent="Checking dimensions, mesh and printer fit…";
+    await buildCheckedRecipe(parsed,route.req,route.multi,st,valid,route.dims);
+  } catch(e) {
+    if (job && activeAuto!==job) return;
+    st.className="status err";
+    st.textContent=e instanceof SyntaxError?"AI returned incomplete geometry instructions. Refine the description and retry.":
+      String(e?.error?.message || e?.message || "AI unavailable. Check your connection, Puter sign-in and allowance.").slice(0,450);
+  } finally { if (job) endAuto(job); }
 };
+try { $("cloudOK").checked=localStorage.getItem("omni-cloud-enabled")==="yes"; } catch {}
+$("cloudOK").onchange=()=>{refreshAuto();try { localStorage.setItem("omni-cloud-enabled",$("cloudOK").checked?"yes":"no"); } catch {}};
+for (const id of ["descText","autoX","autoY","autoZ","autoUnits","autoMulti","cloudOK","printer","profileSel"])
+  $(id).addEventListener("input",()=>{cancelAuto(); refreshAuto();});
+
 sourceChanged();
 
 // capabilities
