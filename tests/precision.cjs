@@ -70,7 +70,7 @@ assert(choose("box",null,true).multi);
 assert.throws(()=>ctx.autoResult({message:{content:'{"question":"What diameter?"}'}}),/diameter/);
 
 for(const [,description] of html.matchAll(/data-example="([^"]+)"/g)){
- const plan=choose(description); assert(plan.local||plan.native||plan.pair,description);
+ const plan=choose(description); assert(plan.local||plan.native||plan.single||plan.pair,description);
 }
 assert.equal(choose('plate 100 x 70 x 3 mm with four 4 mm mounting holes, 8 mm from each edge').native.features.length,5);
 assert.throws(()=>choose('plate 100 x 70 x 3 mm with four 8 mm through holes, 3 mm inset'));
@@ -108,6 +108,29 @@ const perfume=choose("10 × 5 × 4 inches a box to place perfeume that opens and
 assert.equal(perfume.pair.x,254);
 assert.equal(perfume.pair.y,127);
 assert.equal(perfume.pair.z,101.6);
+for(const shape of ["rectangle","square","round","oval","hexagon","octagon"]){
+  for(const style of ["lid","open","solid"]){
+    $("freeShape").value=shape;$("freeStyle").value=style;
+    $("autoX").value="100";$("autoY").value=["round","square"].includes(shape)?"100":"65";$("autoZ").value="38";$("autoUnits").value="mm";
+    $("descText").value=style==="solid"?"":"2 mm walls";
+    const R=ctx.currentPart();
+    const pieces=style==="lid"?ctx.boxPieces(R.pair):[ctx.solidSTL(R.single)];
+    assert.equal(pieces.length,style==="lid"?2:1);
+    if(style!=="lid")assert.equal(R.single.tray,style==="open");
+    for(const p of pieces){
+      assert.equal(ctx.validateMesh(p.tris,true).shells,1);
+      assert.equal(ctx.crossingFaces(p.tris),false);
+      assert.equal(p.nat.x,100);
+    }
+  }
+}
+$("freeShape").value=$("freeStyle").value="";
+assert(choose("Oval box with no lid 120 x 60 x 30 mm").single.tray);
+assert(choose("round box with lid 80 mm diameter 35 mm tall").pair.z===35);
+assert(choose("round box with lid 4 x 4 x 2 inches").pair);
+assert.throws(()=>choose("square box with lid",[80,90,50]));
+assert.throws(()=>choose("box without lid with fitted lid",[80,90,50]));
+console.log("18 free shape and style combinations passed");
 const [body,lid]=ctx.boxPieces(perfume.pair);
 assert(Math.abs(body.nat.z-99.2)<.001&&Math.abs(lid.nat.z-8.4)<.001);
 assert.equal(ctx.validateMesh(lid.tris,true).shells,1);
