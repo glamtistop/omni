@@ -11,6 +11,9 @@ Read this before changing the app.
 
 ## Change log
 
+### 2026-12-22 · Prompt-first storage
+- Small, medium and large storage presets are estimates. Explicit dimensions win. Rounded rectangles have parallel lip offsets. Use Resize box and lid together to regenerate the pair.
+
 ### 2026-12-22 · Photo placement and outline timing
 - Flush pending outline settings before building. Auto supports local artwork on fitted lids, open-box undersides and free solids. Fit keeps a centered image inside the face and Fill crops it.
 - Saved projects record the units of offsets and insets. Keep the fast-build regression and the photo routing tests in tests/precision.cjs.

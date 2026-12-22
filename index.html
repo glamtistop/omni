@@ -361,6 +361,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           </select></label>
           <p class="note">Choose a free shape and style for artwork on a part. A fitted box uses the flat outside of the lid. Open boxes use the underside. For tracing, leave both menus on From prompt.</p>
         </div>
+        <p class="note">Describe your item and tap Build. For storage, say small, medium or large, or enter your own size. Medium is the default.</p>
         <div class="autoSizes">
           <label class="f">Width X<input id="autoX" type="number" inputmode="decimal" min="0" step="any" placeholder="120"></label>
           <label class="f">Depth Y<input id="autoY" type="number" inputmode="decimal" min="0" step="any" placeholder="80"></label>
@@ -368,7 +369,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <label class="f">Units<select id="autoUnits"><option value="mm">mm</option><option value="in">in</option><option value="cm">cm</option></select></label>
         </div>
         <div class="autoSizes" style="grid-template-columns:1fr 1fr">
-          <label class="f">Free shape<select id="freeShape"><option value="">From prompt</option><option value="rectangle">Rectangle</option><option value="square">Square</option><option value="round">Circle</option><option value="oval">Oval</option><option value="hexagon">Hexagon</option><option value="octagon">Octagon</option></select></label>
+          <label class="f">Free shape<select id="freeShape"><option value="">From prompt</option><option value="rectangle">Rectangle</option><option value="rounded">Rounded rectangle</option><option value="square">Square</option><option value="round">Circle</option><option value="oval">Oval</option><option value="hexagon">Hexagon</option><option value="octagon">Octagon</option></select></label>
           <label class="f">Build style<select id="freeStyle"><option value="">From prompt</option><option value="lid">Box + fitted lid</option><option value="open">Box · no lid</option><option value="solid">Solid piece</option></select></label>
         </div>
         <p class="note">Choose a shape and style or describe them above. Use outside dimensions, including the lid. For a circle or square, enter the same X and Y. Add details like “2 mm walls” in the prompt.</p>
@@ -523,12 +524,23 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
 <section id="scr-work" class="work hidden">
   <div class="stage">
     <div class="card hidden" id="pairViews" style="padding:10px">
-      <strong>Two pieces · select one to inspect</strong>
+      <strong id="storageSize"></strong>
+      <details id="resizeBox"><summary>Resize box and lid together</summary>
+        <div class="autoSizes">
+          <label class="f">Width<input id="resizeX" type="number" min="1" step="any"></label>
+          <label class="f">Depth<input id="resizeY" type="number" min="1" step="any"></label>
+          <label class="f">Height<input id="resizeZ" type="number" min="1" step="any"></label>
+          <label class="f">Units<select id="resizeUnit"><option>mm</option><option>in</option><option>cm</option></select></label>
+        </div>
+        <button class="btn primary" id="resizeApply">Update size</button>
+        <p class="status err" role="status" id="resizeError"></p>
+      </details>
+      <details><summary>Inspect base or lid</summary>
       <div class="btns" style="display:grid;grid-template-columns:1fr 1fr;margin-top:6px">
         <button class="btn" id="boxBase"><canvas width="300" height="144" id="baseThumb"></canvas>View base</button>
         <button class="btn" id="boxLid"><canvas width="300" height="144" id="lidThumb"></canvas>View lid</button>
       </div>
-      <p class="note" style="margin:5px 0 0">Original sizes · switching resets edits. Download both below.</p>
+      <p class="note" style="margin:5px 0 0">Switching or resizing resets individual edits. Download both below.</p></details>
     </div>
     <div class="card viewer">
       <div class="vbar">
@@ -571,7 +583,7 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
     <div class="card" style="padding:12px 14px"><div class="specs" id="specs"></div><p id="meshSummary" class="status" role="status"></p>
     <div id="fastReview" class="btns hidden" style="margin-top:8px"><button class="btn small" id="editBrief">Edit prompt</button><button class="btn small primary" id="reviewStl">Review STL</button></div></div>
     <div id="boxPanel" class="card hidden" style="padding:14px">
-      <h3 class="sub">Fitted box · two printable pieces</h3>
+      <h3 class="sub">Fitted storage box</h3>
       <p class="note" id="boxSummary"></p>
 
       <p class="note">Switching pieces resets edits to the original size. Export individual edits separately.</p>
@@ -5655,6 +5667,15 @@ function solidSTL(plan) {
   const shape=plan.shape;
   const rect = w => {
     if (!shape || shape==="rectangle" || shape==="square") return [[w,w],[x-w,w],[x-w,y-w],[w,y-w]];
+    if(shape==="rounded"){
+      const radius=Math.min(18,Math.min(x,y)*.18), rr=radius-w;
+      if(rr<.2)throw new Error("Increase the rounded box width or depth to leave room for the walls and lip.");
+      return [[x-radius,radius],[x-radius,y-radius],[radius,y-radius],[radius,radius]].flatMap(([u,v],i)=>
+        Array.from({length:17},(_,j)=>{
+          const angle=(i-1+j/16)*Math.PI/2;
+          return [u+rr*Math.cos(angle),v+rr*Math.sin(angle)];
+        }));
+    }
     const n=shape==="hexagon"?6:shape==="octagon"?8:192;
     const loop=Array.from({length:n},(_,i)=>{
       const t=(i+(n===8?.5:0))*2*Math.PI/n;
@@ -7012,7 +7033,7 @@ function sourceChanged() {
     "Choose Claude to walk through a detailed brief, such as a box, lid and insert. Ask for a checklist of constraints before modeling.";
   $("openProvider").href=key==="ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/new";
   $("openProvider").textContent="2 · Open "+key+" ↗";
-  $("descText").placeholder=auto ? "e.g. A 10 × 5 × 4 inch perfume box with a fitted lid" : local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
+  $("descText").placeholder=auto ? "e.g. Medium rounded storage that fits a bottle of perfume with lid" : local ? "e.g. Tray 120 x 80 x 20 mm, 2 mm walls, 3 mm floor" : "Describe the part, measurements, fit, holes and anything to leave unchanged";
   clearBrief(); if (auto) refreshAuto();
   if (local && $("descText").value) $("descText").dispatchEvent(new Event("input"));
 }
@@ -7262,12 +7283,15 @@ function verifyCuts(R,T) {
 
 // A fitted box uses assembled dimensions. Base and lid print on separate plates.
 function fittedBox(raw,fields,printer) {
-  let text=raw.toLowerCase().replace(/\b(?:perfeume|perfume|perfum|cologne|fragrance|perfumes|perfume bottles?|gift|keepsake|storage|jewelry)\b/g," ")
+  const storage=/\b(?:storage|organizer|holder)\b/i.test(raw);
+  const perfume=/\b(?:perfume|perfeume|cologne|fragrance|perfum)\b/i.test(raw);
+  const size=raw.toLowerCase().match(/\b(small|medium|regular|large)\b/)?.[1]||"medium";
+  let text=raw.toLowerCase().replace(/\b(?:storage|organizer|holder)\b/g,"box").replace(/\b(?:small|medium|regular|large)(?:[ -]sized?)?\b/g," ").replace(/\b(?:perfeume|perfume|perfum|cologne|fragrance|perfumes|perfume bottles?|gift|keepsake|storage|jewelry)\b/g," ")
     .replace(/[×]/g,"x").replace(/\bby\b/g,"x").replace(/["″]/g," in ").replace(/\binch(?:es)?\b/g,"in")
     .replace(/\b(?:millimeters?|millimetres?)\b/g,"mm").replace(/\s+/g," ").trim();
-  const shapes={rectangle:"rectangle",rectangular:"rectangle",square:"square",circular:"round",circle:"round",round:"round",cylindrical:"round",oval:"oval",ellipse:"oval",elliptical:"oval",hexagon:"hexagon",hexagonal:"hexagon",octagon:"octagon",octagonal:"octagon"};
+  const shapes={rounded:"rounded",rectangle:"rectangle",rectangular:"rectangle",square:"square",circular:"round",circle:"round",round:"round",cylindrical:"round",oval:"oval",ellipse:"oval",elliptical:"oval",hexagon:"hexagon",hexagonal:"hexagon",octagon:"octagon",octagonal:"octagon"};
   const seen=[];
-  text=text.replace(/\b(?:rectangle|rectangular|square|circular|circle|round|cylindrical|oval|ellipse|elliptical|hexagon|hexagonal|octagon|octagonal)\b/g,m=>{seen.push(shapes[m]);return " "});
+  text=text.replace(/\brounded (?:rectangle|rectangular)\b/g,"rounded").replace(/\b(?:rounded|rectangle|rectangular|square|circular|circle|round|cylindrical|oval|ellipse|elliptical|hexagon|hexagonal|octagon|octagonal)\b/g,m=>{seen.push(shapes[m]);return " "});
   const shape=seen[0]||"rectangle";
   // Diameter and height are enough for a circular container.
   if (shape==="round") text=text.replace(/(\d*\.?\d+)\s*(mm|cm|in)?\s*(?:diameter|across|wide)\s*(?:[,x]|and)?\s*(\d*\.?\d+)\s*(mm|cm|in)\s*(?:high|tall|height)\b/,(_,d,u,h,v)=>d+(u||v)+" x "+d+(u||v)+" x "+h+v);
@@ -7299,9 +7323,17 @@ function fittedBox(raw,fields,printer) {
     return unit(match[1],match[2]);
   };
   const wall=measure("walls?(?: thickness)?",2.4), floor=measure("floor|bottom",2.4), cap=measure("lid thickness|lid plate",2.4), gap=measure("clearance(?: per side)?",0.35), lip=measure("lip height|lip depth",6);
-  const left=text.replace(/\b(?:can you|i need|i want|please|make|build|design|generate|create|me|box|container|jar|bin|tray|solid|piece|block|blank|shape|shaped|stl|3d|printed|a|an|the|to|put|place|hold|store|in|inside of it|my|bottles?|that|which|will|can|opens?|closes?|closed|opening|closing|and|with|for|lift[ -]?off|removable|fitted|matching|lid|cover|lip|overall|external|outside|size|dimensions|long|wide|tall)\b/g," ").trim();
+  const left=text.replace(/\b(?:can you|i need|i want|please|make|build|design|generate|create|me|box|container|jar|bin|tray|solid|piece|block|blank|shape|shaped|stl|3d|printed|a|an|the|to|put|place|hold|store|in|inside of it|my|fits?|of|one|bottles?|that|which|will|can|opens?|closes?|closed|opening|closing|and|with|for|lift[ -]?off|removable|fitted|matching|lid|cover|lip|overall|external|outside|size|dimensions|long|wide|tall)\b/g," ").trim();
   if (left) return;
-  if (!dims) throw new Error("Enter width, depth and height using the fields or a size like 10 × 5 × 4 inches.");
+  const guessed=!dims && !filled && (storage||container||perfume);
+  if(guessed){
+    const presets=perfume?{small:[75,60,120],medium:[100,80,160],large:[125,100,205]}:
+      {small:[80,60,45],medium:[140,100,80],large:[200,150,120]};
+    dims=[...presets[size==="regular"?"medium":size]];
+    if(shape==="round"||shape==="square")dims[1]=dims[0];
+  }
+  const hint=guessed?size+" estimate · "+(perfume?"upright bottle · check bottle size · ":""):"";
+  if(!dims)throw new Error("Enter width, depth and height.");
   if (["round","square"].includes(shape) && Math.abs(dims[0]-dims[1])>.00001) throw new Error("Use equal width and depth for a circle or square. Choose oval or rectangle for unequal sides.");
   if (dims.some((v,i)=>!Number.isFinite(v)||v<.2||v>printer[i]+.00001)) throw new Error("Check your outside dimensions against the printer limits.");
   if (!fitted) {
@@ -7309,7 +7341,7 @@ function fittedBox(raw,fields,printer) {
     const [x,y,z]=dims;
     if(!filled && (Math.min(wall,floor)<.8 || Math.min(x,y)<=2*wall || z<=floor)) throw new Error("Leave an open cavity and at least 0.8 mm of wall and floor.");
     return {single:{shape,x,y,z,tray:!filled,wall,floor,kind:shape+(filled?"-solid":"-open-box")},req:raw,
-      why:"0 credits · "+shape+(filled?" solid":" open box · no lid · "+wall+" mm walls · "+floor+" mm floor")+" · "+dims.join(" × ")+" mm"};
+      why:"0 credits · "+hint+shape+(filled?" solid":" open box · no lid · "+wall+" mm walls · "+floor+" mm floor")+" · "+dims.join(" × ")+" mm"};
   }
   const [x,y,z]=dims, rim=1.6, seat=wall+gap, body=z-cap;
   if (Math.min(wall,floor,cap,rim,lip)<0.8 || gap<0.1 || gap>2 || Math.min(x,y)<=2*(seat+rim) || body<=floor+lip)
@@ -7317,9 +7349,9 @@ function fittedBox(raw,fields,printer) {
   if (x>printer[0] || y>printer[1] || Math.max(body,cap+lip)>printer[2])
     throw new Error("Each box piece must fit the selected printer. Try a larger printer or swap X and Y.");
   const fmt=values=>values.map(v=>+v.toFixed(4)).join(" × ");
-  const why="0 credits · "+shape+" · Fitted lift-off lid · closed "+fmt(dims)+" mm. Interior extents "+fmt([x-2*wall,y-2*wall,body-floor])+" mm. Clear space below lip "+fmt([x-2*wall,y-2*wall,body-floor-lip])+" mm. Walls "+wall+" mm, floor "+floor+" mm, lid "+cap+" mm, lip "+lip+" mm, clearance "+gap+" mm per side. Print separately."+
+  const why="0 credits · "+hint+shape+" · Fitted lift-off lid · closed "+fmt(dims)+" mm. Interior extents "+fmt([x-2*wall,y-2*wall,body-floor])+" mm. Clear space below lip "+fmt([x-2*wall,y-2*wall,body-floor-lip])+" mm. Walls "+wall+" mm, floor "+floor+" mm, lid "+cap+" mm, lip "+lip+" mm, clearance "+gap+" mm per side. Print separately."+
     (Math.min(printer[0]-x,printer[1]-y)<6?" Tight bed fit. Check the slicer for exclusion zones and brim space.":"");
-  return {pair:{shape,x,y,z,wall,floor,cap,lip,gap,rim},why,req:raw};
+  return {pair:{shape,x,y,z,wall,floor,cap,lip,gap,rim},why,req:raw,guessed};
 }
 function boxPieces(p) {
   const {x,y,z,wall,floor,cap,lip,gap,rim}=p;
@@ -7377,10 +7409,29 @@ function showBoxPiece(i) {
   startModel({kind:"stl",product:"custom",descName:st.name,request:route.req,understood:route.why,precisionSolid:true,boxSession:boxSet.id},dims,true,"x");
   S.surfSel="auto";
   if(i)placePhoto(boxSet.photo);
+  boxSet.active=i;
+  const p=route.pair;
+  $("storageSize").textContent=(route.guessed?"Estimated":"Closed")+" size · "+[p.x,p.y,p.z].join(" × ")+" mm · fitted lid";
+  $("resizeUnit").value="mm";
+  for(const k of "xyz")$("resize"+k.toUpperCase()).value=p[k];
+  $("resizeError").textContent="";
   drawBoxPair(i);
   $("boxSummary").textContent=(i?"Lid · flat face down, lip up. ":"Base · opening up. ")+route.why;
   $("boxPanel").classList.remove("hidden");
 }
+$("resizeApply").onclick=()=>{
+  try{
+    const p=boxSet.route.pair, factor={mm:1,in:25.4,cm:10}[$("resizeUnit").value];
+    const dims=["X","Y","Z"].map(k=>+(Number($("resize"+k).value)*factor).toFixed(5));
+    const spec=p.shape+" box with fitted lid "+p.wall+" mm walls "+p.floor+" mm floor "+p.cap+" mm lid thickness "+p.lip+" mm lip height "+p.gap+" mm clearance";
+    const route=fittedBox(spec,dims,PRINTERS[$("printer").value]);
+    if(!route?.pair)throw new Error("Check the lid and wall dimensions.");
+    const pieces=boxPieces(route.pair);
+    boxSet={...boxSet,route:{...route,req:spec+" "+dims.join(" x ")+" mm"},pieces,id:Date.now()};
+    $("boxApproval").checked=false;$("boxResult").textContent="";
+    $("resizeBox").open=false;showBoxPiece(boxSet.active);
+  }catch(e){$("resizeError").textContent=e.message}
+};
 $("boxBase").onclick=()=>showBoxPiece(0);
 $("boxLid").onclick=()=>showBoxPiece(1);
 $("boxZip").onclick=async()=>{
@@ -7491,7 +7542,7 @@ function photoRequest(){
   if(!S.refs.length)return null;
   if(S.refs.length!==1 || $("autoMulti").checked)throw new Error("Use one photo and one item in Auto. Fitted lids print separately.");
   const raw=$("descText").value.trim(), choice=$("photoMode").value;
-  const box=/\b(?:box|jar|bin|container|lid|tray|block|solid|washer|cylinder|tube|spacer)\b/i.test(raw);
+  const box=/\b(?:box|storage|jar|bin|container|lid|tray|block|solid|washer|cylinder|tube|spacer)\b/i.test(raw);
   const menu=$("freeShape").value || $("freeStyle").value;
   const explicitlyTrace=/\b(?:trace|outlined?|silhouette|cutout)\b/i.test(raw);
   if(choice==="trace" || (choice==="auto" && explicitlyTrace)){

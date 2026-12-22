@@ -131,6 +131,17 @@ assert(choose("round box with lid 4 x 4 x 2 inches").pair);
 assert.throws(()=>choose("square box with lid",[80,90,50]));
 assert.throws(()=>choose("box without lid with fitted lid",[80,90,50]));
 console.log("18 free shape and style combinations passed");
+const ask="medium rounded storage that fits bottle of perfume with lid";
+const medium=choose(ask);
+assert.equal(medium.pair.shape,"rounded");assert.equal(medium.pair.z,160);
+assert.equal(choose(ask+" 10 x 5 x 4 inches").pair.x,254);
+assert.equal(choose("small storage box with lid").pair.x,80);
+assert.equal(choose("large rounded storage without lid").single.z,120);
+for(const part of ctx.boxPieces(medium.pair)){
+ assert.equal(ctx.validateMesh(part.tris,true).shells,1);assert.equal(ctx.crossingFaces(part.tris),false);
+}
+assert(choose("rounded box with fitted lid 2.4 mm walls 2.4 mm floor 2.4 mm lid thickness 6 mm lip height 0.35 mm clearance",[120,90,175]).pair);
+console.log("Default perfume storage, rounded profiles and explicit sizing passed");
 const [body,lid]=ctx.boxPieces(perfume.pair);
 assert(Math.abs(body.nat.z-99.2)<.001&&Math.abs(lid.nat.z-8.4)<.001);
 assert.equal(ctx.validateMesh(lid.tris,true).shells,1);
