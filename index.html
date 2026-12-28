@@ -305,6 +305,7 @@ body:not(.ai-on) .ai { display: none !important; }
 code { font: 500 12px var(--font-mono); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; } }
+#bkOpts:not(.hidden),#bkPhotoOpts:not(.hidden){display:grid;gap:12px}
 </style>
 </head>
 <body>
@@ -1014,6 +1015,36 @@ code { font: 500 12px var(--font-mono); color: var(--accent); }
           <button class="btn small" id="xWhite">White ink layer .png</button>
           <button class="btn small" id="xTpl">Surface template .svg</button>
         </div>
+      </section>
+      <section class="card c" id="backCard">
+        <h3>Back side · two-sided print</h3>
+        <label class="f" for="bkMode">Print on the back
+          <select id="bkMode"><option value="off" selected>Nothing (one side only)</option><option value="same">Same picture as the front</option><option value="photo">A different photo</option></select>
+        </label>
+        <div id="bkOpts" class="hidden">
+          <label class="check"><input type="checkbox" id="bkFlip"> Flip the photo left-right</label>
+          <p class="note" id="bkFlipNote"></p>
+          <div id="bkPhotoOpts" class="hidden">
+            <input type="file" id="bkFile" accept="image/*" class="hidden">
+            <div class="btns"><button class="btn" id="bkUpload">Choose back photo</button></div>
+            <div class="row">
+              <label class="f" for="bkFit">Photo fit<select id="bkFit"><option value="cover" selected>Fill the back (crops edges)</option><option value="contain">Show the whole photo</option></select></label>
+              <label class="f" for="bkZoom">Photo size %<input type="number" id="bkZoom" min="10" max="500" step="1" value="100"></label>
+            </div>
+            <div class="row">
+              <label class="f" for="bkX">Move right (mm)<input type="number" id="bkX" step="0.5" value="0"></label>
+              <label class="f" for="bkY">Move down (mm)<input type="number" id="bkY" step="0.5" value="0"></label>
+            </div>
+          </div>
+          <canvas id="bkPrev" style="display:block;max-width:100%;max-height:320px;margin:0 auto;background:repeating-conic-gradient(#1d2b2e 0 25%,#152225 0 50%) 0 0/16px 16px" aria-label="Preview of the back print file"></canvas>
+          <p class="note" id="bkNote"></p>
+          <div class="btns">
+            <button class="btn primary" id="bkPng">Back image .png</button>
+            <button class="btn" id="bkSvg">Back image .svg (exact mm)</button>
+            <button class="btn small" id="bkWhite">Back white ink .png</button>
+          </div>
+        </div>
+        <p class="status" id="bkStatus"></p>
       </section>
       <section class="card c" id="modelFilesCard">
         <h3>⑤ 3D model files · polygon budget</h3>
@@ -4151,6 +4182,7 @@ function startModel(spec, dims, lock, driver, viaOutline) {
   $("pairViews").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
   $("boxPanel").classList.toggle("hidden",!spec.boxSession || !boxSet || spec.boxSession!==boxSet.id);
   $("meshSummary").textContent="Checking geometry…";
+  backRestore();
   S.approval = null; if (typeof RV !== "undefined") RV.sheet = null;
   if (S.box && S.box.on && spec.kind !== "stl" && !spec.explicitPhotoSize) dims = { x: S.box.x, y: S.box.y, z: S.box.z };
   histButtons(); if (spec.kind !== "stl") S.draft = $("protoMode").checked; S.draftMs = null; S.base = null; S.surf = null; S.lastPreview = null; S.spec = spec; S.dims = { ...dims }; S.dims0 = { ...dims }; S.lock = lock; S.driver = driver || "x"; S.surfSel = "top"; S.keepW = 0;
@@ -4227,7 +4259,7 @@ function zip(files, align) {
   return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
 }
 function svgDims(G) { return { w: G.wmm.toFixed(4), h: G.hmm.toFixed(4) }; }
-function printSvg(png, pr) { const { w, h } = svgDims(pr), desc = `Exactly ${pr.wmm.toFixed(2)} x ${pr.hmm.toFixed(2)} mm = the print surface (never bigger than the part). In xTool Studio: W ${pr.wmm.toFixed(2)} mm, H ${pr.hmm.toFixed(2)} mm, rotation 0. ${xtoolPlace().up}; ${pr.w} x ${pr.h} px; calibration: ${pr.cal.on ? pr.cal.name + " (do not also apply this offset in xTool Studio)" : "none"}.`; return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">\n<desc>${desc}</desc>\n<image width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${b64(png)}"/>\n</svg>\n`; }
+function printSvg(png, pr) { const { w, h } = svgDims(pr), desc = `Exactly ${pr.wmm.toFixed(2)} x ${pr.hmm.toFixed(2)} mm = the print surface (never bigger than the part). In xTool Studio: W ${pr.wmm.toFixed(2)} mm, H ${pr.hmm.toFixed(2)} mm, rotation 0. ${xtoolPlace(pr.sf).up}; ${pr.w} x ${pr.h} px; calibration: ${pr.cal.on ? pr.cal.name + " (do not also apply this offset in xTool Studio)" : "none"}.`; return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">\n<desc>${desc}</desc>\n<image width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${b64(png)}"/>\n</svg>\n`; }
 function templateSvg() {
   const sf = S.surf, d = sf.loops.map(l => { let s = ""; for (let i = 0; i < l.length; i += 2) s += (i ? "L" : "M") + l[i].toFixed(3) + " " + l[i + 1].toFixed(3); return s + "Z"; }).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${sf.label}: ${sf.W.toFixed(2)} x ${sf.H.toFixed(2)} mm. Design inside the outline; keep 1 mm from the edge for anything important. -->\n<svg xmlns="http://www.w3.org/2000/svg" width="${sf.W.toFixed(3)}mm" height="${sf.H.toFixed(3)}mm" viewBox="0 0 ${sf.W.toFixed(3)} ${sf.H.toFixed(3)}">\n<path d="${d}" fill="#ffffff" fill-rule="evenodd" stroke="#ff0000" stroke-width="0.1"/>\n</svg>\n`;
@@ -4263,6 +4295,43 @@ function printGeom(ppi, bleed, cal, sf) {
   return { sf, ppi, dpi: ppi, w, h, wmm, hmm, ax: w / wmm, ay: h / hmm, effX: w / wmm * 25.4, effY: h / hmm * 25.4, ppmX: Math.round(w / (wmm / 1000)), ppmY: Math.round(h / (hmm / 1000)), m, bleed, reg, cal, artW: sf.W, artH: sf.H };
 }
 function stripT(G, y0) { const sf = G.sf, c = G.cal; return [G.ax * c.sx, 0, 0, G.ay * c.sy, (sf.W / 2 * (1 - c.sx) + G.m - c.dx) * G.ax, (sf.H / 2 * (1 - c.sy) + G.m - c.dy) * G.ay - y0]; }
+// ---- two-sided printing ----
+// The back is the part's real underside, seen after turning the part over like a page. A point x mm across the front is
+// at (cx - x) on the back, so the outline is mirrored and off-center parts still line up.
+function backSurface() {
+  const T = S.base && S.base.tris, sf = S.surf; if (!T || !sf) return { err: "Build a part first." };
+  if (!(sf.isProj || sf.n[2] > 0.99)) return { err: "Two-sided printing needs the top of the part as the front. Tap the top face in the 3D view first." };
+  const k = backSurface.memo; if (k && k.T === T && k.sf === sf) return k.out;
+  let seed = -1, bz = 1e9, ba = 0;
+  for (let i = 0; i < T.length / 9; i++) { const n = triNormal(T, i); if (n[2] > -0.99) continue; const z = (T[i * 9 + 2] + T[i * 9 + 5] + T[i * 9 + 8]) / 3; if (z < bz - 0.01 || (Math.abs(z - bz) <= 0.01 && n[3] > ba)) { bz = z; ba = n[3]; seed = i; } }
+  let out;
+  if (seed < 0) out = { err: "This part has no flat underside to print on." };
+  else { const b = surfaceFrom(T, S.adj, seed); out = { sf: b, cx: -(sf.u0 + b.u0), dy: sf.v0 - b.v0, small: b.area < sf.area * 0.5 }; }
+  backSurface.memo = { T, sf, out }; return out;
+}
+function backGeom(ppi, bleed, cal) {
+  const b = backSurface(); if (b.err) throw new UserError(b.err);
+  if ($("bkMode").value === "photo" && !S.backImg) throw new UserError("Choose a photo for the back first.");
+  const G = printGeom(ppi, bleed, cal, b.sf); G.back = b; return G;
+}
+function backPlacement(sf, img, o) { // photo size and center on the back, mm
+  const k = Math[o.fit === "contain" ? "min" : "max"](sf.W / img.width, sf.H / img.height) * o.zoom / 100;
+  return { cx: sf.W / 2 + o.x, cy: sf.H / 2 + o.y, w: img.width * k, h: img.height * k };
+}
+function paintBackArt(g, b) {
+  const flip = $("bkFlip").checked; g.save();
+  if ($("bkMode").value === "photo") {
+    const p = backPlacement(b.sf, S.backImg, { fit: $("bkFit").value, zoom: clamp(+$("bkZoom").value || 100, 10, 500), x: +$("bkX").value || 0, y: +$("bkY").value || 0 });
+    g.translate(p.cx, p.cy); if (flip) g.scale(-1, 1); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(S.backImg, -p.w / 2, -p.h / 2, p.w, p.h);
+  } else if (S.art && S.pl) {
+    if (flip) {
+      g.translate(b.cx, b.dy); g.scale(-1, 1); applyPlacement(g, S.pl, S.art); drawArtLayer(g, S.art, "image");
+      if (S.art.L) { const x = S.art.L.box; g.translate(2 * x.x + x.w, 0); g.scale(-1, 1); drawLettering(g, S.art.L, x, "art"); } // app lettering stays readable
+    } else { applyPlacement(g, { ...S.pl, cx: b.cx - S.pl.cx, cy: S.pl.cy + b.dy }, S.art); drawArtLayer(g, S.art, "art"); }
+  }
+  g.restore();
+}
 function paintPrint(g, mg, G, y0, kind) {
   const sf = G.sf, lk = look(), T = stripT(G, y0), W = g.canvas.width, H = g.canvas.height;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, W, H); g.setTransform(...T);
@@ -4275,7 +4344,8 @@ function paintPrint(g, mg, G, y0, kind) {
   }
   if (lk.bgFill === "ink" && kind === "print") { if (lk.grad) { const gr = g.createLinearGradient(0, 0, 0, sf.H); gr.addColorStop(0, lk.bg1); gr.addColorStop(1, lk.bg2); g.fillStyle = gr; } else g.fillStyle = lk.bg1; g.fillRect(-G.m - 1, -G.m - 1, sf.W + 2 * G.m + 2, sf.H + 2 * G.m + 2); }
   if (kind === "white" && lk.bgFill === "ink") { g.fillStyle = "#000"; g.fillRect(-1, -1, sf.W + 2, sf.H + 2); }
-  if (S.art && S.pl) { g.save(); applyPlacement(g, S.pl, S.art); drawArtLayer(g, S.art, "art"); g.restore(); }
+  if (G.back) paintBackArt(g, G.back);
+  else if (S.art && S.pl) { g.save(); applyPlacement(g, S.pl, S.art); drawArtLayer(g, S.art, "art"); g.restore(); }
   if (lk.borderW > 0) { g.lineJoin = "round"; g.lineWidth = lk.borderW * 2; g.strokeStyle = lk.border; loopsPath(g, sf.loops); g.stroke(); }
   mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, W, H); mg.setTransform(...T); mg.fillStyle = "#000"; mg.strokeStyle = "#000";
   loopsPath(mg, sf.loops); mg.fill("evenodd");
@@ -4331,6 +4401,10 @@ function cardSvg() {
 function cardPng() {
   return new Promise((res, rej) => { const img = new Image(); img.onload = async () => { try { const S_ = 720 / 25.4, c = document.createElement("canvas"); c.width = Math.round(100 * S_); c.height = Math.round(60 * S_); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); res(await canvasPng(c, 720)); } catch (e) { rej(e); } }; img.onerror = () => rej(new UserError("Couldn't draw the calibration card.")); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(cardSvg()); });
 }
+function backReadme() {
+  const b = $("bkMode").value !== "off" && backSurface(); if (!b || b.err) return [];
+  const x = xtoolPlace(b.sf); return ["", "BACK SIDE (two-sided print)", "  1. Print the front first and let it cure.", "  2. Turn the part over sideways, like a page, so its top edge stays at the top and the back faces up.", `  3. Import the file with BACK in its name. Set it to exactly ${x.size} (ratio locked), rotation 0. ${x.up}. Don't mirror it in xTool Studio; it is already turned the right way.`];
+}
 function readme(G, name) {
   const sf = S.surf, fil = filamentName(S.filament), dark = lum(S.filament) < 0.8, P = PRINTERS[$("printer").value], wb = worldBBox();
   return [name, "",
@@ -4359,7 +4433,7 @@ function readme(G, name) {
     `  3. First time: print ${name}_alignment_test.png centered on a spare part. If the edge sits in the dark band you're within ±0.25 mm.`,
     `  4. Import ${name}_print.svg at 100% and center it on the part.`,
     dark ? `  5. ${fil} is not white: print white ink under the color.` : `  5. White filament: white ink underneath is optional.`,
-    "", "Made with Omni Part Maker."].join("\n");
+    ...backReadme(), "", "Made with Omni Part Maker."].join("\n");
 }
 let dlApi = null;
 async function saveFile(filename, data) {
@@ -4379,10 +4453,14 @@ function stampNow(d) { d = d || new Date(); const z = n => String(n).padStart(2,
 function fileNames(stamp) {
   const F = fileNamesBase(); if (!stamp) return F; const o = {}; for (const k in F) o[k] = k === "name" ? F[k] : `${F[k]}_${stamp}`; return o;
 }
+function backNames(name, ppi, cal) {
+  const b = $("bkMode").value !== "off" && backSurface(); if (!b || b.err) return {};
+  const n = `${name}_BACK_${n1(b.sf.W)}x${n1(b.sf.H)}mm`; return { bkpng: `${n}_UV_${ppi}ppi${cal}`, bksvg: `${n}_UV${cal}`, bkwhite: `${n}_WhiteLayer_${ppi}ppi${cal}` };
+}
 function fileNamesBase() {
   const e = exportName(), d = S.dims, sf = S.surf, ppi = +$("dpi").value, cal = e.img.slice(e.name.length), sz = `${n1(sf.W)}x${n1(sf.H)}mm`;
   const sb = S.stand && S.stand.tris ? S.stand : null;
-  return { stand: sb ? `${e.name}_StandBase_${n1(sb.w)}x${n1(sb.d)}x${n1(sb.h)}mm_STL` : `${e.name}_StandBase_STL`, stl: `${e.name}_${n1(d.x)}x${n1(d.y)}x${n1(d.z)}mm_STL`, png: `${e.name}_${sz}_UV_${ppi}ppi${cal}`, svg: `${e.name}_${sz}_UV${cal}`, white: `${e.name}_${sz}_WhiteLayer_${ppi}ppi${cal}`, test: `${e.name}_${sz}_AlignmentTest${cal}`, tpl: `${e.name}_SurfaceTemplate_${sz}`, bundle: `${e.name}_ProductionBundle${cal}`, name: e.name };
+  return { stand: sb ? `${e.name}_StandBase_${n1(sb.w)}x${n1(sb.d)}x${n1(sb.h)}mm_STL` : `${e.name}_StandBase_STL`, stl: `${e.name}_${n1(d.x)}x${n1(d.y)}x${n1(d.z)}mm_STL`, png: `${e.name}_${sz}_UV_${ppi}ppi${cal}`, svg: `${e.name}_${sz}_UV${cal}`, white: `${e.name}_${sz}_WhiteLayer_${ppi}ppi${cal}`, test: `${e.name}_${sz}_AlignmentTest${cal}`, tpl: `${e.name}_SurfaceTemplate_${sz}`, bundle: `${e.name}_ProductionBundle${cal}`, ...backNames(e.name, ppi, cal), name: e.name };
 }
 
 // Screen non-adjacent triangles for crossings. Bound work on dense imported models.
@@ -4518,7 +4596,7 @@ function exportGate(kind, st) {
 }
 async function exportFile(which, statusEl) {
   const st = statusEl || $("xStatus"); if (!S.base || !S.surf) return; if (draftGuard(st)) return;
-  if(["png","svg","all","white","test"].includes(which)){
+  if(["png","svg","all","white","test","bkpng","bksvg","bkwhite"].includes(which)){
     if(geometryPending || buildFailed){st.textContent="Wait for the model to finish building successfully before exporting.";return;}
     clearTimeout(artTimer);refreshArt();
   }
@@ -4537,9 +4615,9 @@ async function exportFile(which, statusEl) {
     const chk = exportChecks(), v = chk.v;
     let res, G = printGeom(dpi, bleed, cal), png = null;
     const printState=()=>JSON.stringify([controlState(),calib(),S.pl,S.surfSel,S.units]);
-    const original=printState(),image=S.artImg;
+    const original=printState(),image=S.artImg,backImage=S.backImg;
     const checkPrint=()=>{
-      if(genId!==approvedId || S.spec!==approvedSpec || S.surf!==G.sf || image!==S.artImg || printState()!==original || geometryPending || buildFailed)
+      if(genId!==approvedId || S.spec!==approvedSpec || S.surf!==G.sf || image!==S.artImg || backImage!==S.backImg || printState()!==original || geometryPending || buildFailed)
         throw new UserError("The image or part changed during export. Review the print preview and export again.");
     };
     const stl = () => {
@@ -4553,7 +4631,17 @@ async function exportFile(which, statusEl) {
     const hasStand = S.stand && S.stand.tris;
     if (["png", "svg", "all"].includes(which)) { const r = await pngTiled(G, "print", prog("Print image"), ctl.signal); png = r.u8; checkPrint(); S.lastPng = readPngHeader(png);
       if(!S.lastPng || S.lastPng.unit!==1 || ["w","h","ppmX","ppmY"].some(k=>S.lastPng[k]!==G[k]))throw new UserError("PNG size verification failed. Check print dimensions."); }
-    if (which === "stand") { if (!hasStand) throw new UserError("Turn on Stand base first."); res = direct ? await saveFile(`${F.stand}.stl`, standStl()) : await saveFile(`${F.stand}.zip`, zip([{ name: `${F.stand}.stl`, data: standStl() }])); }
+    const withBack = $("bkMode").value !== "off", isBack = which.startsWith("bk"); let GB = null, backPng = null;
+    if (isBack && !withBack) throw new UserError("Pick what to print on the back first.");
+    if (isBack || (which === "all" && withBack)) {
+      GB = backGeom(dpi, bleed, cal);
+      if (which !== "bkwhite") { backPng = (await pngTiled(GB, "print", prog("Back image"), ctl.signal)).u8; checkPrint(); const h = readPngHeader(backPng);
+        if (!h || h.unit !== 1 || ["w","h","ppmX","ppmY"].some(k => h[k] !== GB[k])) throw new UserError("Back PNG size verification failed. Check print dimensions."); }
+    }
+    if (which === "bkpng") res = await saveFile(`${F.bkpng}.png`, backPng);
+    else if (which === "bksvg") res = await saveFile(`${F.bksvg}.svg`, printSvg(backPng, GB));
+    else if (which === "bkwhite") res = await saveFile(`${F.bkwhite}.png`, (await pngTiled(GB, "white", prog("Back white layer"), ctl.signal)).u8);
+    else if (which === "stand") { if (!hasStand) throw new UserError("Turn on Stand base first."); res = direct ? await saveFile(`${F.stand}.stl`, standStl()) : await saveFile(`${F.stand}.zip`, zip([{ name: `${F.stand}.stl`, data: standStl() }])); }
     else if (which === "stl") res = direct ? await saveFile(`${F.stl}.stl`, stl()) : await saveFile(`${F.stl}.zip`, zip([{ name: `${F.stl}.stl`, data: stl() }]));
     else if (which === "png") res = await saveFile(`${F.png}.png`, png);
     else if (which === "svg") res = await saveFile(`${F.svg}.svg`, printSvg(png, G));
@@ -4565,16 +4653,18 @@ async function exportFile(which, statusEl) {
     else if (which === "tplpng") { const t = templatePng(dpi); res = await saveFile(`${F.tpl}_${dpi}ppi.png`, await canvasPng(t.canvas, t.dpi)); }
     else if (which === "all") {
       const white = await pngTiled(G, "white", prog("White layer"), ctl.signal), test = await pngTiled(G, "test", prog("Alignment test"), ctl.signal);
+      const backWhite = GB && await pngTiled(GB, "white", prog("Back white layer"), ctl.signal);
       checkPrint(); st.textContent = "Packing the zip…";
       const report = chk.rows.map(x => x[0].toUpperCase() + ": " + x[1].replace(/<[^>]+>/g, "")).join("\n");
       res = await saveFile(`${F.bundle}.zip`, zip([
         { name: `${F.stl}.stl`, data: stl() }, ...(hasStand ? [{ name: `${F.stand}.stl`, data: standStl() }] : []), { name: `${F.png}.png`, data: png }, { name: `${F.svg}.svg`, data: printSvg(png, G) },
         { name: `${F.white}.png`, data: white.u8 }, { name: `${F.test}.png`, data: test.u8 }, { name: `${F.tpl}.svg`, data: templateSvg() },
+        ...(GB ? [{ name: `${F.bkpng}.png`, data: backPng }, { name: `${F.bksvg}.svg`, data: printSvg(backPng, GB) }, { name: `${F.bkwhite}.png`, data: backWhite.u8 }] : []),
         { name: "README.txt", data: readme(G, F.name) }, { name: "DESIGN_COMPLIANCE_REPORT.md", data: new TextEncoder().encode(complianceReport()) }, { name: "EXPORT_REPORT.txt", data: (chk.ok ? "RESULT: PASS (dimensions verified)" : "RESULT: FAIL (not exact)") + "\n\n" + report + "\n" }
       ]));
     }
     renderAccuracy();
-    const imgMsg = ["png", "svg", "all", "white", "test"].includes(which) ? ` ${G.w} × ${G.h} px = ${G.wmm.toFixed(2)} × ${G.hmm.toFixed(2)} mm at ${G.ppi} ppi.` : "";
+    const Gm = isBack ? GB : G, imgMsg = isBack || ["png", "svg", "all", "white", "test"].includes(which) ? ` ${Gm.w} × ${Gm.h} px = ${Gm.wmm.toFixed(2)} × ${Gm.hmm.toFixed(2)} mm at ${Gm.ppi} ppi.` : "";
     const verdict = ["stl", "png", "svg", "all"].includes(which) ? (chk.ok ? " Export checks passed." : " Export checks FAILED: see the report before printing.") : "";
     st.textContent = res === "saved" ? "Saved." + imgMsg + verdict : res === "declined" ? "Download cancelled." : "Another download is still open. Try again in a moment.";
     st.className = res === "saved" ? (chk.ok || !verdict ? "status ok" : "status err") : "status";
@@ -4582,8 +4672,8 @@ async function exportFile(which, statusEl) {
   finally { S.exporting = null; $("xCancel").classList.add("hidden"); }
 }
 // How to place the print in xTool Studio: exact size, rotation, and which edge is the top of the image
-function xtoolPlace() {
-  const sf = S.surf; if (!sf) return { size: "", rot: "", up: "", place: "" };
+function xtoolPlace(sf) {
+  sf = sf || S.surf; if (!sf) return { size: "", rot: "", up: "", place: "" };
   const n = sf.n || [0, 0, 1], size = `W ${sf.W.toFixed(2)} mm × H ${sf.H.toFixed(2)} mm`;
   let up, place;
   if (sf.isProj || n[2] > 0.99) { up = "Top of the image = the back edge of the part (the far edge in the app's 3D view" + (S.spec && S.spec.ring && S.spec.ring !== "none" ? ", where the key ring tab is" : "") + ")"; place = "Lay the part face up, back edge away from you"; }
@@ -4601,8 +4691,30 @@ function xPreview() {
   g.setTransform(G.ax, 0, 0, G.ay, 0, 0); g.setLineDash([2, 1.5]); g.lineWidth = 1.5 / G.ax; g.strokeStyle = "#c8f26d"; loopsPath(g, sf.loops); g.stroke(); g.setTransform(1, 0, 0, 1, 0, 0); g.setLineDash([]);
   $("xPrevNote").textContent = `Saved file: ${full.wmm.toFixed(2)} × ${full.hmm.toFixed(2)} mm · ${full.w} × ${full.h} px. ${cal.on ? `Calibration "${cal.name}" is applied to the artwork.` : "No calibration applied."}${bleed ? ` Bleed ${bleed} mm, clipped at the image edge.` : ""} The dashed line is the part edge and is not printed.`;
 }
+function backPreview() {
+  const mode = $("bkMode").value, on = mode !== "off", c = $("bkPrev"), note = $("bkNote"); $("bkOpts").classList.toggle("hidden", !on); $("bkPhotoOpts").classList.toggle("hidden", mode !== "photo");
+  if (!on || !S.base || !S.surf || S.step !== "export") return;
+  const flip = $("bkFlip").checked;
+  $("bkFlipNote").textContent = mode === "same" ? (flip ? "The picture is mirrored so it lines up with the shape when the part is turned over. Lettering added in the app stays readable, but words inside the photo itself will read backwards." : "The picture reads normally on the back. The shape is still turned over, so a cutout that isn't symmetrical may crop it.") : (flip ? "The back photo is mirrored. Words in it will read backwards." : "The back photo prints the right way round. Turn this on if its outline faces the wrong way for the part.");
+  const bleed = +$("bleed").value || 0, cal = calib();
+  try {
+    const b = backSurface(); if (b.err) throw new UserError(b.err);
+    const full = backGeom(+$("dpi").value, bleed, cal), sf = b.sf, G = backGeom(Math.min(+$("dpi").value, 640 * 25.4 / Math.max(sf.W, sf.H)), bleed, cal);
+    c.width = G.w; c.height = G.h; const mk = document.createElement("canvas"); mk.width = G.w; mk.height = G.h;
+    const g = c.getContext("2d"); paintPrint(g, mk.getContext("2d"), G, 0, "print");
+    g.setTransform(G.ax, 0, 0, G.ay, 0, 0); g.setLineDash([2, 1.5]); g.lineWidth = 1.5 / G.ax; g.strokeStyle = "#c8f26d"; loopsPath(g, sf.loops); g.stroke(); g.setTransform(1, 0, 0, 1, 0, 0); g.setLineDash([]);
+    c.classList.remove("hidden"); const xp = xtoolPlace(sf);
+    note.className = b.small ? "status warn" : "note";
+    note.textContent = (b.small ? "The flat underside is much smaller than the front, so only that area prints. " : "") + `Print the front first. Turn the part over sideways, like a page, so its top edge stays at the top and the back faces up. In xTool: ${xp.size}, rotation 0°. Don't mirror it there; this file is already turned. ${full.w} × ${full.h} px.`;
+  } catch (e) { c.classList.add("hidden"); note.className = "status warn"; note.textContent = e.message; if (!(e instanceof UserError)) console.error(e); }
+}
+function backRestore(o, img) { // projects saved before two-sided printing have none of these
+  o = o || {}; for (const [id, d] of [["bkMode", "off"], ["bkFit", "cover"], ["bkZoom", "100"], ["bkX", "0"], ["bkY", "0"]]) $(id).value = o[id] != null ? o[id] : d;
+  $("bkFlip").checked = !!o.backFlip; S.backImg = img || null;
+}
 function exportNotes() {
   if (!S.surf) return;
+  try { backPreview(); } catch (e) { console.error(e); }
   try { xPreview(); } catch (e) { console.error(e); }
   try { batchSummary(); priceUpdate(); polyInfo(); } catch (e) { console.error(e); }
   const P = PRINTERS[$("printer").value], bleed = +$("bleed").value || 0, dpi = +$("dpi").value;
@@ -5181,12 +5293,13 @@ async function loadSaved() {
   try { localStorage.getItem("x"); return Array.isArray(ls) ? ls : []; } catch (e) { return null; }
 }
 async function writeSaved(list) { if (await kvSet("saved", list)) return true; try { localStorage.setItem(SKEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
-function controlState() { const ids = ["ltText","ltPos","ltFont","ltFg","ltOutline","ltOutlineW","bgFill","bg1","bg2","border","borderW","fStyle","fRaise","fLevels","fStep","fFrom","pInset","pRot","pOx","pOy","printer","nozzle","dpi","bleed","fname"]; const o = {}; for (const id of ids) o[id] = $(id).value; o.grad = $("grad").checked; o.tab = $("pTab").checked; o.stretch = $("pStretch").checked; o.offsetUnits=S.units; o.mode = getMode(); return o; }
+function controlState() { const ids = ["ltText","ltPos","ltFont","ltFg","ltOutline","ltOutlineW","bgFill","bg1","bg2","border","borderW","fStyle","fRaise","fLevels","fStep","fFrom","pInset","pRot","pOx","pOy","printer","nozzle","dpi","bleed","fname","bkMode","bkFit","bkZoom","bkX","bkY"]; const o = {}; for (const id of ids) o[id] = $(id).value; o.grad = $("grad").checked; o.tab = $("pTab").checked; o.stretch = $("pStretch").checked; o.backFlip = $("bkFlip").checked; o.offsetUnits=S.units; o.mode = getMode(); return o; }
 function projectItem() {
   const pv = S.lastPreview, thumbC = document.createElement("canvas");
   if (pv) { const s = Math.min(240 / pv.canvas.width, 240 / pv.canvas.height); thumbC.width = Math.max(1, Math.round(pv.canvas.width * s)); thumbC.height = Math.max(1, Math.round(pv.canvas.height * s)); thumbC.getContext("2d").drawImage(composeFace(pv), 0, 0, thumbC.width, thumbC.height); }
   const item = { schema: PSCHEMA, id: Date.now(), name: $("fname").value || autoName(), date: new Date().toISOString(), spec: { ...S.spec }, dims: { ...S.dims }, dims0: S.dims0, lock: S.lock, driver: S.driver, pos: { ...S.pos }, rot: { ...S.rot }, surfSel: S.surfSel, keepW: S.keepW, keepH: S.keepH, filament: S.filament, controls: controlState(), design: S.design, thumb: pv ? thumbC.toDataURL("image/jpeg", 0.8) : "", step: S.step };
   if (S.artImg) { const A = S.artImg, c = document.createElement("canvas"); c.width = A.src.width; c.height = A.src.height; c.getContext("2d").drawImage(A.src, 0, 0); item.art = { data: c.toDataURL("image/png"), bgMode: A.bgMode, tol: A.tol, tbNorm: A.tbNorm, label: A.label, smooth: A.smooth, holes: A.holes, speck: A.speck, mw: A.mw, mh: A.mh, edits: rle(A.edits), pxPerSrc: A.pxPerSrc }; }
+  if (S.backImg) item.back = S.backImg.toDataURL("image/png");
   if (S.spec.kind === "stl" && S.stl) item.stl = { data: b64(new Uint8Array(S.stl.tris.buffer.slice(0))), nat: S.stl.nat, name: S.stl.name };
   return item;
 }
@@ -5267,6 +5380,7 @@ async function openSaved(it) {
   restoreOffsetUnits(it.controls);
   $("grad").checked = !!it.controls.grad; $("pTab").checked = !!it.controls.tab; setMode(it.controls.mode || "cover"); setFilament(it.filament);
   $("pRot").value = it.controls.pRot || "0"; $("pStretch").checked = !!it.controls.stretch; S.snapRot = false;
+  backRestore(it.controls, it.back ? toCanvas(await loadImageURL(it.back), 2400) : null);
   S.artImg = null;
   if (it.art) {
     const img = await loadImageURL(it.art.data), src = toCanvas(img, 2400), A = prepareArt(src, it.art.bgMode, it.art.tol, it.art.tbNorm, it.art.label, src.width);
@@ -5284,9 +5398,9 @@ async function openSaved(it) {
 /* =========================================================
    undo / redo (whole-project snapshots)
    ========================================================= */
-const H = { stack: [], idx: -1, lock: false, timer: null };
-function snapNow() { return { draft: !!S.draft, stl: S.spec && S.spec.kind === "stl" ? S.stl : null, spec: S.spec && { ...S.spec }, dims: { ...S.dims }, lock: S.lock, driver: S.driver, pos: { ...S.pos }, rot: { ...S.rot }, surfSel: S.surfSel, keepW: S.keepW, keepH: S.keepH, filament: S.filament, controls: controlState(), art: S.artImg, edits: S.artImg ? S.artImg.edits.slice() : null }; }
-function snapKey(s) { const { art, edits, stl, ...rest } = s; return JSON.stringify(rest) + (stl ? "|stl:" + stl.name + ":" + stl.tris.length : "") + (art ? art.label + "|" + art.bgMode + art.tol + art.smooth + art.holes + art.speck + "|" + rle(edits) : ""); }
+const H = { uid: 0, stack: [], idx: -1, lock: false, timer: null };
+function snapNow() { return { draft: !!S.draft, stl: S.spec && S.spec.kind === "stl" ? S.stl : null, spec: S.spec && { ...S.spec }, dims: { ...S.dims }, lock: S.lock, driver: S.driver, pos: { ...S.pos }, rot: { ...S.rot }, surfSel: S.surfSel, keepW: S.keepW, keepH: S.keepH, filament: S.filament, controls: controlState(), back: S.backImg, art: S.artImg, edits: S.artImg ? S.artImg.edits.slice() : null }; }
+function snapKey(s) { const { art, edits, stl, back, ...rest } = s; if (back && !back.uid) back.uid = ++H.uid; return JSON.stringify(rest) + (back ? "|back:" + back.uid : "") + (stl ? "|stl:" + stl.name + ":" + stl.tris.length : "") + (art ? art.label + "|" + art.bgMode + art.tol + art.smooth + art.holes + art.speck + "|" + rle(edits) : ""); }
 function histPush() {
   if (H.lock || !S.spec) return; clearTimeout(H.timer);
   H.timer = setTimeout(() => { if (H.lock) return; const s = snapNow(), key = snapKey(s); if (H.stack[H.idx] && H.stack[H.idx].key === key) return; H.stack = H.stack.slice(0, H.idx + 1); H.stack.push({ s, key }); if (H.stack.length > 60) H.stack.shift(); H.idx = H.stack.length - 1; histButtons(); scheduleCheckpoint(); }, 400);
@@ -5297,6 +5411,7 @@ function histApply(s) {
   for (const [id, v] of Object.entries(s.controls)) if ($(id) && id !== "mode" && id !== "grad") $(id).value = v;
   restoreOffsetUnits(s.controls);
   $("grad").checked = !!s.controls.grad; $("pTab").checked = !!s.controls.tab; $("pStretch").checked = !!s.controls.stretch; setMode(s.controls.mode || "cover"); setFilament(s.filament);
+  backRestore(s.controls, s.back);
   if (s.stl) S.stl = s.stl; S.draft = !!s.draft; S.spec = { ...s.spec }; S.dims = { ...s.dims }; setLock(s.lock); S.driver = s.driver; S.pos = { ...s.pos }; S.rot = { ...s.rot }; S.surfSel = s.surfSel; S.keepW = s.keepW; S.keepH = s.keepH;
   S.artImg = s.art; if (s.art && s.edits) { s.art.edits = s.edits.slice(); rebuildMask(s.art); }
   S.snap = null; syncModelControls(); writeDims(); histButtons();
@@ -6007,6 +6122,13 @@ $("aGen").onclick = aiSurfaceArt; $("aStop").onclick = () => aiCtl && aiCtl.abor
 // export
 $("fname").addEventListener("input", () => { S.nameEdited = !!$("fname").value.trim(); exportNotes(); });
 $("dpi").addEventListener("input", exportNotes);
+$("bkMode").addEventListener("input", () => { $("bkFlip").checked = $("bkMode").value === "same"; backPreview(); histPush(); });
+for (const id of ["bkFlip", "bkFit", "bkZoom", "bkX", "bkY"]) $(id).addEventListener("input", () => { backPreview(); histPush(); });
+$("bkUpload").onclick = () => $("bkFile").click();
+$("bkFile").onchange = async e => { const f = e.target.files[0], st = $("bkStatus"); e.target.value = ""; if (!f) return;
+  try { const img = await fileToImage(f); S.backImg = toCanvas(img, 2400); $("bkZoom").value = 100; $("bkX").value = 0; $("bkY").value = 0; st.className = "status ok"; st.textContent = "Back photo added."; backPreview(); histPush(); }
+  catch (err) { st.className = "status err"; st.textContent = err.message; } };
+for (const [id, w] of [["bkPng", "bkpng"], ["bkSvg", "bksvg"], ["bkWhite", "bkwhite"]]) $(id).onclick = () => exportFile(w, $("bkStatus"));
 $("xStl").onclick = () => exportFile("stl"); $("xStand").onclick = () => exportFile("stand"); $("xPng").onclick = () => exportFile("png"); $("xSvg").onclick = () => exportFile("svg"); $("xWhite").onclick = () => exportFile("white"); $("xTpl").onclick = () => exportFile("tplsvg"); $("xAll").onclick = () => exportFile("all");
 $("tplSvg").onclick = () => exportFile("tplsvg", $("tplStatus")); $("tplPng").onclick = () => exportFile("tplpng", $("tplStatus"));
 $("saveBtn").onclick = saveCurrent;

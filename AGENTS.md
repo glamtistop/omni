@@ -11,6 +11,12 @@ Read this before changing the app.
 
 ## Change log
 
+### 2026-12-28 · Two-sided printing
+- The Export step has a Back side card: same picture or a different photo, with a left-right flip, preview, PNG, SVG and white ink. Everything (.zip) includes the back files when it is on.
+- `backSurface` uses the part's real underside. A front point at x lands at `cx - x` on the back, so the outline is always mirrored; the flip checkbox only mirrors the photo. App lettering stays readable.
+- The back uses the same `printGeom` and `paintPrint` as the front. Saved projects keep the back photo and settings; older projects open one-sided.
+- Not covered: batch sheets and jigs still print one side. Not checked: a real two-sided print on the Omni.
+
 ### 2026-12-22 · Prompt-first storage
 - Small, medium and large storage presets are estimates. Explicit dimensions win. Rounded rectangles have parallel lip offsets. Use Resize box and lid together to regenerate the pair.
 

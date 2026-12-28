@@ -196,6 +196,17 @@ const maskCtx={S:{artImg:{}},clearTimeout,setTimeout,$,drawOutline(){},rebuildMa
 vm.runInNewContext(src.slice(src.indexOf("let oeTimer ="),src.indexOf("function openOutline(")),maskCtx);
 maskCtx.oeSetting();maskCtx.oeSetting();maskCtx.flushOutline();maskCtx.flushOutline();assert.equal(rebuilt,1);
 assert.match(src,/\$\("oDone"\).onclick = \(\) => \{ flushOutline\(\)/);
+{ // two-sided printing: an off-center front point must land on the same spot of the turned-over part
+  const L=ctx.solidSTL(ctx.solidPlan("block 80x50x4")).tris, c={S:{base:{tris:L},adj:ctx.buildAdj(L)},triNormal:ctx.triNormal,simplifyClosed:x=>x};
+  vm.runInNewContext(src.split("\n").filter(l=>/^const (dot|cross|norm) =/.test(l)).join("\n")+"\n"+["surfaceFrom","backSurface","backPlacement"].map(f).join("\n"),c);
+  let top=-1; for(let i=0;i<L.length/9;i++) if(ctx.triNormal(L,i)[2]>.99) top=i;
+  c.S.surf=c.surfaceFrom(L,c.S.adj,top); const b=c.backSurface();
+  assert.equal(b.sf.label,"Bottom face"); assert(Math.abs(b.cx-80)<.001&&Math.abs(b.dy)<.001);
+  const x=10, wx=c.S.surf.u0+x; assert(Math.abs((-wx-b.sf.u0)-(b.cx-x))<.001);
+  const q=c.backPlacement(b.sf,{width:200,height:100},{fit:"cover",zoom:100,x:0,y:0}); assert.equal(q.h,50); assert.equal(q.w,100);
+  c.S.surf={n:[1,0,0]}; assert.match(c.backSurface().err,/top face/);
+  console.log("Two-sided alignment tests passed");
+}
 ctx.S.refs=[{file:{name:"test.png"}}];$("photoMode").value="auto";$("autoMulti").checked=false;
 $("descText").value="Outline this image exactly";assert.equal(ctx.photoRequest(),null);
 $("descText").value="perfume box with a fitted lid and put my photo on the lid";
